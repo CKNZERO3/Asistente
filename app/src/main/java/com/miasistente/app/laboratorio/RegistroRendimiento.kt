@@ -74,8 +74,15 @@ data class ResultadoPrueba(
     /** Tamaño real del KV cache que usó el motor (puede diferir del pedido). */
     val contextoUsado: Int?,
     val duracionSeg: Double,
-    val muestras: List<MuestraSistema>
+    val muestras: List<MuestraSistema>,
+    /** "benchmark" (un motor nuevo por ejecución) o "serie" (un único motor reutilizado). */
+    val modo: String = "benchmark",
+    /** Arranque del motor, medido con reloj propio (solo en la primera ejecución de una serie). */
+    val arranqueMotorSeg: Double? = null,
+    /** Tiempo real (reloj) de la llamada completa al modelo, para contrastar con lo que reporta la librería. */
+    val mensajeSeg: Double? = null
 ) {
+    val cpuPromPct: Double? get() = muestras.map { it.cpuProcesoPct }.takeIf { it.isNotEmpty() }?.average()
     val rssPicoMb: Long? get() = muestras.maxOfOrNull { it.rssMb }?.takeIf { it >= 0 }
     val hwmMb: Long? get() = muestras.maxOfOrNull { it.hwmMb }?.takeIf { it >= 0 }
     val cpuPicoPct: Double? get() = muestras.maxOfOrNull { it.cpuProcesoPct }
@@ -86,12 +93,16 @@ data class ResultadoPrueba(
 
     fun resumen(): String = buildString {
         append("$modelo | $backend | prefill $prefillSolicitado / decode $decodeSolicitado")
-        append(" | rep $repeticion | disipador: ${if (conDisipador) "sí" else "no"}\n")
+        append(" | rep $repeticion | modo $modo | disipador: ${if (conDisipador) "sí" else "no"}\n")
         if (!exito) {
             append("  FALLÓ: ${error ?: "error desconocido"}\n")
         } else {
             append("  init ${fmt(initSeg)} s | primer token ${fmt(primerTokenSeg)} s | ")
             append("prefill ${fmt(prefillTokS, 1)} tok/s | decode ${fmt(decodeTokS, 1)} tok/s\n")
+            append("  tokens reales: entrada ${prefillTokens ?: "?"} / salida ${decodeTokens ?: "?"}")
+            if (mensajeSeg != null) append(" | llamada completa ${fmt(mensajeSeg, 1)} s")
+            if (arranqueMotorSeg != null) append(" | arranque del motor ${fmt(arranqueMotorSeg, 1)} s")
+            append("\n")
         }
         append("  RSS pico ${rssPicoMb ?: "?"} MB (VmHWM ${hwmMb ?: "?"}) | ")
         append("RAM libre mín. ${ramLibreMinMb ?: "?"} MB | CPU proceso pico ${fmt(cpuPicoPct, 0)}%\n")
@@ -120,6 +131,9 @@ data class ResultadoPrueba(
         putOpt("decodeTokS", decodeTokS?.takeIf { it.isFinite() })
         putOpt("contextoUsado", contextoUsado)
         put("duracionSeg", duracionSeg.finito())
+        put("modo", modo)
+        putOpt("arranqueMotorSeg", arranqueMotorSeg?.takeIf { it.isFinite() })
+        putOpt("mensajeSeg", mensajeSeg?.takeIf { it.isFinite() })
         put("muestras", JSONArray(muestras.map { it.aJson() }))
     }
 }
