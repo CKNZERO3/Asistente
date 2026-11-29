@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -48,6 +50,22 @@ android {
             "\"" + (System.getenv("APP_TOKEN") ?: "").filter { it.isLetterOrDigit() } + "\""
         )
 
+        val localProperties = Properties().apply {
+            val file = rootProject.file("local.properties")
+            if (file.exists()) {
+                file.inputStream().use { load(it) }
+            }
+        }
+        val geminiApiKey = (localProperties.getProperty("GEMINI_API_KEY")
+            ?: System.getenv("GEMINI_API_KEY")
+            ?: "").trim('"')
+        val elevenLabsApiKey = (localProperties.getProperty("ELEVENLABS_API_KEY")
+            ?: System.getenv("ELEVENLABS_API_KEY")
+            ?: "").trim('"')
+
+        buildConfigField("String", "GEMINI_API_KEY", "\"$geminiApiKey\"")
+        buildConfigField("String", "ELEVENLABS_API_KEY", "\"$elevenLabsApiKey\"")
+
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -78,7 +96,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-
 
     buildFeatures {
         compose = true
@@ -124,6 +141,9 @@ dependencies {
         isTransitive = true
     }
     implementation("net.java.dev.jna:jna:5.13.0@aar")
+
+    // Security
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
     // Unit testing
     testImplementation("org.junit.jupiter:junit-jupiter-api:5.11.3")
