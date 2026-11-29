@@ -11,7 +11,7 @@ data class ResultadoDespachoHibrido(
 
 /**
  * Ejecuta en cadena las utilidades seleccionadas por el enrutador local
- * conectándose con [EjecutorLocal], [GestorNotas], [MemoriaLocal] y [ClimaOpenMeteo].
+ * conectándose directamente con [EjecutorLocal], [GestorNotas], [MemoriaLocal] y [ClimaOpenMeteo].
  */
 class DespachadorUtilidades(
     private val parser: IntentParser,
@@ -29,7 +29,6 @@ class DespachadorUtilidades(
             return ResultadoDespachoHibrido(manejadoLocalmente = false)
         }
 
-        // Si pide respuesta directa del modelo local sin herramientas
         if (llamadas.size == 1 && llamadas.first().tool == RegistroUtilidades.TOOL_RESPONDER) {
             val texto = llamadas.first().args["texto"].orEmpty().trim()
             return if (texto.isNotEmpty()) {
@@ -42,7 +41,6 @@ class DespachadorUtilidades(
             }
         }
 
-        // Si alguna llamada solicita escalar a Gemini API (multimedia / análisis complejo)
         llamadas.firstOrNull { it.tool == RegistroUtilidades.TOOL_DELEGAR_NUBE }?.let { nube ->
             return ResultadoDespachoHibrido(
                 manejadoLocalmente = false,
@@ -85,32 +83,28 @@ class DespachadorUtilidades(
     ): ResultadoComando? = when (llamada.tool) {
 
         RegistroUtilidades.TOOL_SISTEMA -> {
-            val accion = llamada.args["accion"].orEmpty().lowercase()
-            val valor = llamada.args["valor"].orEmpty().lowercase()
-            val fraseSintetica = when (accion) {
-                "brillo" -> "brillo $valor"
-                "volumen" -> "volumen $valor"
-                "wifi" -> "$valor wifi"
-                "bluetooth" -> "$valor bluetooth"
-                "linterna" -> "$valor linterna"
-                "no_molestar" -> "$valor no molestar"
-                "bateria" -> "nivel de bateria"
-                "hora" -> "que hora es"
-                else -> "$accion $valor"
-            }.trim()
-            local.ejecutar(parser.parsear(fraseSintetica))
+            val accion = llamada.args["accion"].orEmpty().lowercase().trim()
+            val valor = llamada.args["valor"].orEmpty().lowercase().trim()
+            if (accion == "hora") {
+                val hora = HabilidadesLocales().responder("que hora es") ?: "No pude leer la hora."
+                ResultadoComando(true, hora)
+            } else {
+                local.ejecutar(Intencion.ControlSistema(accion, valor))
+            }
         }
 
         RegistroUtilidades.TOOL_ALARMA -> {
-            val tipo = llamada.args["tipo"].orEmpty().lowercase()
-            val valor = llamada.args["valor"].orEmpty()
-            val etiqueta = llamada.args["etiqueta"].orEmpty()
-            val fraseSintetica = if (tipo == "temporizador") {
-                "temporizador de $valor minutos $etiqueta".trim()
+            val tipo = llamada.args["tipo"].orEmpty().lowercase().trim()
+            val valor = llamada.args["valor"].orEmpty().trim()
+            val etiqueta = llamada.args["etiqueta"].orEmpty().trim()
+
+            if (tipo == "temporizador") {
+                val segundos = parsearSegundosDesdeValor(valor)
+                local.ejecutar(Intencion.ConfigurarTemporizador(segundos, etiqueta))
             } else {
-                "pon alarma a las $valor $etiqueta".trim()
+                val (hora, minuto) = parsearHoraMinuto(valor)
+                local.ejecutar(Intencion.ConfigurarAlarma(hora, minuto, etiqueta))
             }
-            local.ejecutar(parser.parsear(fraseSintetica))
         }
 
         RegistroUtilidades.TOOL_NOTAS -> {
@@ -137,15 +131,15 @@ class DespachadorUtilidades(
         }
 
         RegistroUtilidades.TOOL_APPS -> {
-            val accion = llamada.args["accion"].orEmpty().lowercase()
-            val objetivo = llamada.args["objetivo"].orEmpty()
-            val fraseSintetica = when (accion) {
-                "navegar" -> "como llegar a $objetivo"
-                "llamar" -> "llamar a $objetivo"
-                else -> "abre $objetivo"
+            val accion = llamada.args["accion"].orEmpty().lowercase().trim()
+            val objetivo = llamada.args["objetivo"].orEmpty().trim()
+            val intencion = when (accion) {
+                "navegar" -> Intencion.NavegarDestino(objetivo)
+                "llamar" -> Intencion.LlamarContacto(objetivo)
+                else -> Intencion.AbrirAplicacion(objetivo)
             }
-            local.ejecutar(parser.parsear(fraseSintetica)).also {
-                if (it.exito && accion == "abrir_app") {
+            local.ejecutar(intencion).also {
+                if (it.exito && intencion is Intencion.AbrirAplicacion) {
                     memoria.registrarHabito("apps", objetivo.lowercase())
                 }
             }
@@ -175,10 +169,36 @@ class DespachadorUtilidades(
                 val datos = runCatching { clima.consultar(ciudad) }.getOrNull()
                 if (datos != null) ResultadoComando(true, ClimaTexto.resumen(datos)) else null
             } else {
-                null // Delega búsqueda web en tiempo real a la nube
+                null
             }
         }
 
         else -> null
+    }
+
+    private fun parsearSegundosDesdeValor(valor: String): Int {
+        val norm = normalizar(valor)
+        val soloNumero = norm.toIntOrNull()
+        if (soloNumero != null) return soloNumero * 60
+
+        val unidades = Regex("""(\d+)\s*(horas?|hrs?|h|minutos?|mins?|m|segundos?|segs?|s)\b""").findAll(norm).toList()
+        if (unidades.isNotEmpty()) {
+            return unidades.sumOf { m ->
+                val n = m.groupValues[1].toIntOrNull() ?: 0
+                when {
+                    m.groupValues[2].startsWith("h") -> n * 3600
+                    m.groupValues[2].startsWith("m") -> n * 60
+                    else -> n
+                }
+            }
+        }
+        return Regex("""\d+""").find(norm)?.value?.toIntOrNull()?.times(60) ?: 0
+    }
+
+    private fun parsearHoraMinuto(valor: String): Pair<Int, Int> {
+        val partes = Regex("""(\d{1,2})(?::(\d{2}))?""").find(valor)
+        val h = partes?.groupValues?.get(1)?.toIntOrNull() ?: 7
+        val m = partes?.groupValues?.get(2)?.toIntOrNull() ?: 0
+        return h to m
     }
 }
