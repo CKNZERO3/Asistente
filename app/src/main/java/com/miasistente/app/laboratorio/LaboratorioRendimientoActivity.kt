@@ -171,11 +171,23 @@ private fun PantallaLaboratorio(vm: LaboratorioViewModel, onExportar: () -> Unit
         Seccion("Serie con motor persistente (prompts largos)")
         Text(
             "Arranca el motor UNA vez y mide varios tamaños de prompt, como funcionará Iris de verdad. " +
-                "Usa el backend elegido arriba, o la tanda completa (CPU, GPU y NPU, con 60 s de pausa " +
-                "entre backends). Pueden ser más de 20 minutos: deja el teléfono quieto y esta pantalla abierta.",
+                "\"Serie\" usa el backend elegido arriba. \"Tanda\" repite la serie en los backends marcados, " +
+                "con 60 s de pausa entre ellos. Puede tardar 15 minutos o más: deja el teléfono quieto y " +
+                "esta pantalla abierta.",
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        Text(
+            "La tanda incluye:",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp)
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Casilla("CPU", vm.tandaCpu, libre) { vm.tandaCpu = it }
+            Casilla("GPU", vm.tandaGpu, libre) { vm.tandaGpu = it }
+            Casilla("NPU", vm.tandaNpu, libre) { vm.tandaNpu = it }
+        }
         Opciones(
             "Tamaños de prompt (tokens aprox.)",
             vm.series.indices.toList(),
@@ -191,7 +203,7 @@ private fun PantallaLaboratorio(vm: LaboratorioViewModel, onExportar: () -> Unit
                 Text("Serie")
             }
             Button(onClick = { vm.iniciarSerie(tanda = true) }, enabled = libre && vm.modeloSel != null) {
-                Text("Tanda completa")
+                Text("Tanda")
             }
         }
 
@@ -260,6 +272,17 @@ private fun Seccion(titulo: String) {
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(top = 16.dp, bottom = 6.dp)
+    )
+}
+
+@Composable
+private fun Casilla(nombre: String, marcada: Boolean, habilitada: Boolean, onCambio: (Boolean) -> Unit) {
+    Text(
+        text = (if (marcada) "☑ " else "☐ ") + nombre,
+        fontSize = 15.sp,
+        modifier = Modifier
+            .clickable(enabled = habilitada) { onCambio(!marcada) }
+            .padding(vertical = 8.dp)
     )
 }
 
