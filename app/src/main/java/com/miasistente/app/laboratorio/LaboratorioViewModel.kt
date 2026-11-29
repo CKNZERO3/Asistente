@@ -16,6 +16,7 @@ import com.miasistente.app.data.InteligenciaConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -36,8 +37,16 @@ class LaboratorioViewModel(app: Application) : AndroidViewModel(app) {
     var backend by mutableStateOf("CPU")
     var prefill by mutableStateOf(256)
     var decode by mutableStateOf(128)
-    var repeticiones by mutableStateOf(3)
+    var repeticiones by mutableStateOf(2)
     var minutosSostenida by mutableStateOf(10)
+
+    /** Tamaños de prompt de la serie con motor persistente. */
+    val series = listOf(
+        listOf(256, 1024),
+        listOf(256, 1024, 2048),
+        listOf(256, 1024, 2048, 4096)
+    )
+    var serieSel by mutableStateOf(1)
     var disipador by mutableStateOf(false)
 
     var corriendo by mutableStateOf(false)
@@ -127,6 +136,51 @@ class LaboratorioViewModel(app: Application) : AndroidViewModel(app) {
             conDisipador = disipador
         ) { ultimaMuestra = it }
 
+    /**
+     * Serie con UN motor reutilizado y prompts de varios tamaños. Con [tanda] repite lo mismo en
+     * CPU, GPU y NPU, con una pausa entre backends para que el teléfono se enfríe un poco.
+     */
+    fun iniciarSerie(tanda: Boolean) {
+        val modelo = modeloSel ?: run {
+            estado = "Elige un modelo primero"
+            return
+        }
+        if (corriendo) return
+        val backends = if (tanda) listOf("CPU", "GPU", "NPU") else listOf(backend)
+        val prefills = series[serieSel]
+        corriendo = true
+        trabajo = viewModelScope.launch {
+            try {
+                backends.forEachIndexed { i, b ->
+                    prueba.ejecutarSerie(
+                        modelo = modelo,
+                        nombreModelo = nombre(modelo),
+                        backendNombre = b,
+                        prefills = prefills,
+                        decode = decode,
+                        repeticiones = repeticiones,
+                        conDisipador = disipador,
+                        alMuestra = { ultimaMuestra = it },
+                        alProgreso = { estado = it },
+                        alResultado = { resultados.add(it) }
+                    )
+                    if (i < backends.lastIndex) {
+                        for (s in PAUSA_TANDA_SEG downTo 1) {
+                            estado = "Pausa para enfriar antes de ${backends[i + 1]}: ${s}s"
+                            delay(1000)
+                        }
+                    }
+                }
+                estado = "Serie terminada"
+            } catch (e: CancellationException) {
+                estado = "Detenido"
+                throw e
+            } finally {
+                corriendo = false
+            }
+        }
+    }
+
     fun detener() {
         // Una llamada nativa en curso no se puede interrumpir: se detiene al terminar esa ejecución.
         estado = "Deteniendo… (termina la ejecución en curso)"
@@ -158,6 +212,36 @@ class LaboratorioViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Una fila por (backend, modo, tamaño de prompt) con medianas de las ejecuciones correctas. */
+    fun tablaResumen(): String {
+        if (resultados.isEmpty()) return ""
+        fun mediana(valores: List<Double>): Double? =
+            valores.filter { it.isFinite() }.sorted().let { if (it.isEmpty()) null else it[it.size / 2] }
+        fun num(v: Double?, dec: Int = 1): String =
+            if (v == null) "?" else String.format(Locale.US, "%.${dec}f", v)
+
+        val correctos = resultados.filter { it.exito }
+        return buildString {
+            if (correctos.isNotEmpty()) {
+                appendLine("backend/modo | prompt real | prefill tok/s | decode tok/s | 1er token s | RSS pico MB | CPU prom %")
+                correctos.groupBy { Triple(it.backend, it.modo, it.prefillSolicitado) }.forEach { (clave, g) ->
+                    val promptReal = mediana(g.mapNotNull { it.prefillTokens?.toDouble() })
+                    appendLine(
+                        "${clave.first}/${clave.second} | ${num(promptReal, 0)} | " +
+                            "${num(mediana(g.mapNotNull { it.prefillTokS }))} | " +
+                            "${num(mediana(g.mapNotNull { it.decodeTokS }))} | " +
+                            "${num(mediana(g.mapNotNull { it.primerTokenSeg }), 2)} | " +
+                            "${g.mapNotNull { it.rssPicoMb }.maxOrNull() ?: "?"} | " +
+                            num(mediana(g.mapNotNull { it.cpuPromPct }), 0)
+                    )
+                }
+            }
+            resultados.filter { !it.exito }.forEach {
+                appendLine("FALLO ${it.backend}/${it.modo} prompt ${it.prefillSolicitado}: ${it.error}")
+            }
+        }
+    }
+
     fun resumenTexto(): String = buildString {
         appendLine("=== Laboratorio de rendimiento · Iris ===")
         appendLine(
@@ -165,6 +249,8 @@ class LaboratorioViewModel(app: Application) : AndroidViewModel(app) {
                 "Android SDK ${Build.VERSION.SDK_INT}"
         )
         appendLine("LiteRT-LM 0.19.1 · pruebas: ${resultados.size}")
+        appendLine()
+        appendLine(tablaResumen())
         appendLine()
         resultados.forEachIndexed { i, r ->
             appendLine("[${i + 1}] ${r.resumen()}")
@@ -192,5 +278,9 @@ class LaboratorioViewModel(app: Application) : AndroidViewModel(app) {
                 estado = if (ok) "Archivo guardado" else "No pude guardar el archivo"
             }
         }
+    }
+
+    private companion object {
+        const val PAUSA_TANDA_SEG = 60
     }
 }
