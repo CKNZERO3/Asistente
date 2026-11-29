@@ -20,6 +20,20 @@ class Ajustes(context: Context) {
         set(valor) {
             prefs.edit().putString(CLAVE_PALABRA, normalizar(valor)).apply()
         }
+        var modoVoz: com.miasistente.app.dominio.VoiceEngineMode
+        get() = com.miasistente.app.dominio.VoiceEngineMode.fromId(
+            prefs.getString(CLAVE_MODO_VOZ, null)
+        )
+        set(valor) {
+            prefs.edit().putString(CLAVE_MODO_VOZ, valor.id).apply()
+        }
+
+    var elevenLabsVoiceId: String
+        get() = prefs.getString(CLAVE_VOICE_ID, null)?.takeIf { it.isNotBlank() }
+            ?: VOICE_ID_POR_DEFECTO
+        set(valor) {
+            prefs.edit().putString(CLAVE_VOICE_ID, valor.trim()).apply()
+        }
 
     /**
      * Avatar elegido: "preset:0", "preset:1"… (predeterminados) o "custom" (imagen propia,
