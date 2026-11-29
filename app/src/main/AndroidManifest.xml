@@ -9,25 +9,30 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
 
     <queries>
-       <intent>
-           <action android:name="android.intent.action.MAIN" />
-           <category android:name="android.intent.category.LAUNCHER" />
-       </intent>
-       <!-- Apps de notas que aceptan texto o imágenes compartidas (Keep, Samsung Notes…) -->
-       <intent>
-           <action android:name="android.intent.action.SEND" />
-           <data android:mimeType="text/plain" />
-       </intent>
-       <intent>
-           <action android:name="android.intent.action.SEND" />
-           <data android:mimeType="image/*" />
-       </intent>
-       <!-- Visibilidad para SpeechRecognizer nativo en Android 11+ -->
-       <intent>
-           <action android:name="android.speech.RecognitionService" />
-       </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="text/plain" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="image/*" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SET_TIMER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SET_ALARM" />
+        </intent>
     </queries>
 
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
@@ -40,8 +45,6 @@
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
 
-        <!-- IA local (LiteRT-LM): el backend GPU necesita declarar estas librerías en Android 12+.
-             Sin ellas falla con "Can not find OpenCL library on this device". -->
         <uses-native-library
             android:name="libvndksupport.so"
             android:required="false" />
@@ -67,12 +70,10 @@
             android:name=".service.OverlayAvatarService"
             android:exported="false" />
 
-        <!-- Avisa qué app eligió el usuario en "Guardar nota con…" (aprendizaje de hábitos) -->
         <receiver
             android:name=".comandos.EleccionAppReceiver"
             android:exported="false" />
 
-        <!-- Comparte imágenes y archivos de Iris con otras apps sin exponer rutas privadas -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.archivos"
@@ -83,7 +84,6 @@
                 android:resource="@xml/archivos_compartidos" />
         </provider>
 
-        <!-- NUEVO: Servicio de Accesibilidad -->
         <service
             android:name=".accesibilidad.IrisAccessibilityService"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
