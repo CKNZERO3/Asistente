@@ -139,7 +139,7 @@ private fun PantallaLaboratorio(vm: LaboratorioViewModel, onExportar: () -> Unit
         Opciones("Tokens de salida (decode)", listOf(64, 128, 256), vm.decode, { "$it" }, libre) {
             vm.decode = it
         }
-        Opciones("Repeticiones", listOf(1, 3, 5), vm.repeticiones, { "$it" }, libre) {
+        Opciones("Repeticiones", listOf(1, 2, 3, 5), vm.repeticiones, { "$it" }, libre) {
             vm.repeticiones = it
         }
         Opciones("Duración de la prueba sostenida", listOf(5, 10, 15), vm.minutosSostenida, { "$it min" }, libre) {
@@ -166,6 +166,33 @@ private fun PantallaLaboratorio(vm: LaboratorioViewModel, onExportar: () -> Unit
                 Text("Sostenida")
             }
             OutlinedButton(onClick = { vm.detener() }, enabled = vm.corriendo) { Text("Detener") }
+        }
+
+        Seccion("Serie con motor persistente (prompts largos)")
+        Text(
+            "Arranca el motor UNA vez y mide varios tamaños de prompt, como funcionará Iris de verdad. " +
+                "Usa el backend elegido arriba, o la tanda completa (CPU, GPU y NPU, con 60 s de pausa " +
+                "entre backends). Pueden ser más de 20 minutos: deja el teléfono quieto y esta pantalla abierta.",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Opciones(
+            "Tamaños de prompt (tokens aprox.)",
+            vm.series.indices.toList(),
+            vm.serieSel,
+            { vm.series[it].joinToString(" · ") },
+            libre
+        ) { vm.serieSel = it }
+        Row(
+            modifier = Modifier.padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(onClick = { vm.iniciarSerie(tanda = false) }, enabled = libre && vm.modeloSel != null) {
+                Text("Serie")
+            }
+            Button(onClick = { vm.iniciarSerie(tanda = true) }, enabled = libre && vm.modeloSel != null) {
+                Text("Tanda completa")
+            }
         }
 
         Seccion("Estado en vivo")
@@ -195,6 +222,19 @@ private fun PantallaLaboratorio(vm: LaboratorioViewModel, onExportar: () -> Unit
             ) { Text("Copiar resumen") }
             OutlinedButton(onClick = { vm.borrarResultados() }, enabled = libre && vm.resultados.isNotEmpty()) {
                 Text("Borrar")
+            }
+        }
+        val tabla = vm.tablaResumen()
+        if (tabla.isNotEmpty()) {
+            Card(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Text(
+                    tabla,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(10.dp)
+                )
             }
         }
         vm.resultados.asReversed().forEach { r ->
