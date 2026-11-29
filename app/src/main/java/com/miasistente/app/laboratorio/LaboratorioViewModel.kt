@@ -47,6 +47,11 @@ class LaboratorioViewModel(app: Application) : AndroidViewModel(app) {
         listOf(256, 1024, 2048, 4096)
     )
     var serieSel by mutableStateOf(1)
+
+    /** Backends que incluye la tanda. La NPU va desmarcada: con el modelo actual es lenta y gasta mucha RAM. */
+    var tandaCpu by mutableStateOf(true)
+    var tandaGpu by mutableStateOf(true)
+    var tandaNpu by mutableStateOf(false)
     var disipador by mutableStateOf(false)
 
     var corriendo by mutableStateOf(false)
@@ -138,7 +143,8 @@ class LaboratorioViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Serie con UN motor reutilizado y prompts de varios tamaños. Con [tanda] repite lo mismo en
-     * CPU, GPU y NPU, con una pausa entre backends para que el teléfono se enfríe un poco.
+     * los backends marcados (CPU, GPU y/o NPU), con una pausa entre ellos para que el teléfono se
+     * enfríe un poco.
      */
     fun iniciarSerie(tanda: Boolean) {
         val modelo = modeloSel ?: run {
@@ -146,7 +152,19 @@ class LaboratorioViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (corriendo) return
-        val backends = if (tanda) listOf("CPU", "GPU", "NPU") else listOf(backend)
+        val backends = if (tanda) {
+            listOfNotNull(
+                "CPU".takeIf { tandaCpu },
+                "GPU".takeIf { tandaGpu },
+                "NPU".takeIf { tandaNpu }
+            )
+        } else {
+            listOf(backend)
+        }
+        if (backends.isEmpty()) {
+            estado = "Marca al menos un backend para la tanda"
+            return
+        }
         val prefills = series[serieSel]
         corriendo = true
         trabajo = viewModelScope.launch {
