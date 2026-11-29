@@ -66,6 +66,17 @@ class RegistroRendimientoTest {
     }
 
     @Test
+    fun elModoSerieMuestraArranqueTokensRealesYTiempoDeLlamada() {
+        val r = resultado().copy(modo = "serie", arranqueMotorSeg = 25.0, mensajeSeg = 40.5)
+        assertThat(r.resumen()).contains("modo serie")
+        assertThat(r.resumen()).contains("arranque del motor 25.0 s")
+        assertThat(r.resumen()).contains("llamada completa 40.5 s")
+        assertThat(r.resumen()).contains("tokens reales: entrada 256 / salida 128")
+        assertThat(r.aJson().getString("modo")).isEqualTo("serie")
+        assertThat(r.cpuPromPct).isWithin(0.01).of(260.0)
+    }
+
+    @Test
     fun elJsonIncluyeBackendYMuestras() {
         val json = resultado().aJson()
         assertThat(json.getString("backend")).isEqualTo("CPU")
