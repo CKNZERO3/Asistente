@@ -25,12 +25,12 @@ import com.miasistente.app.audio.VoskModelManager
 import com.miasistente.app.audio.VoskWakeWord
 import com.miasistente.app.audio.WakeWordEngine
 import com.miasistente.app.audio.tts.ElevenLabsTtsSynthesizer
-import com.miasistente.app.audio.tts.LocalPlaceholderTtsSynthesizer
 import com.miasistente.app.audio.tts.VoiceSynthesizerRouter
 import com.miasistente.app.comandos.ProcesadorComandos
 import com.miasistente.app.data.Ajustes
 import com.miasistente.app.data.SecureStorage
 import com.miasistente.app.dominio.AssistantState
+import com.miasistente.app.dominio.VoiceSynthesizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -125,7 +125,14 @@ class AsistenteService : Service() {
         VoiceSynthesizerRouter(
             context = applicationContext,
             cloudEngine = ElevenLabsTtsSynthesizer(storage = storage, ajustes = ajustes),
-            localEngine = LocalPlaceholderTtsSynthesizer()
+            localEngine = object : VoiceSynthesizer {
+                override val engineId: String = "local_sherpa_placeholder"
+                override fun isAvailable(): Boolean = false
+                override suspend fun speak(text: String): Result<Unit> =
+                    Result.failure(UnsupportedOperationException("Motor TTS local aún no instalado."))
+                override fun stop() = Unit
+                override fun close() = Unit
+            }
         )
     }
 
