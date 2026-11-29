@@ -1,6 +1,7 @@
 package com.miasistente.app.data
 
 import android.content.Context
+import com.miasistente.app.dominio.VoiceEngineMode
 import java.util.Locale
 
 /**
@@ -20,10 +21,9 @@ class Ajustes(context: Context) {
         set(valor) {
             prefs.edit().putString(CLAVE_PALABRA, normalizar(valor)).apply()
         }
-        var modoVoz: com.miasistente.app.dominio.VoiceEngineMode
-        get() = com.miasistente.app.dominio.VoiceEngineMode.fromId(
-            prefs.getString(CLAVE_MODO_VOZ, null)
-        )
+
+    var modoVoz: VoiceEngineMode
+        get() = VoiceEngineMode.fromId(prefs.getString(CLAVE_MODO_VOZ, null))
         set(valor) {
             prefs.edit().putString(CLAVE_MODO_VOZ, valor.id).apply()
         }
@@ -49,10 +49,13 @@ class Ajustes(context: Context) {
         const val PALABRA_POR_DEFECTO = "asistente"
         const val AVATAR_POR_DEFECTO = "preset:0"
         const val AVATAR_PERSONALIZADO = "custom"
+        const val VOICE_ID_POR_DEFECTO = "pNInz6obpgDQGcFmaJgB"
 
         private const val NOMBRE_ARCHIVO = "asistente_ajustes"
         private const val CLAVE_PALABRA = "palabra_clave"
         private const val CLAVE_AVATAR = "avatar"
+        private const val CLAVE_MODO_VOZ = "modo_voz"
+        private const val CLAVE_VOICE_ID = "elevenlabs_voice_id"
 
         /**
          * Deja el texto listo para el reconocedor: minúsculas, solo letras y espacios
