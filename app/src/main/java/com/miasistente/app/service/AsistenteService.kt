@@ -24,7 +24,12 @@ import com.miasistente.app.audio.VoiceDetector
 import com.miasistente.app.audio.VoskModelManager
 import com.miasistente.app.audio.VoskWakeWord
 import com.miasistente.app.audio.WakeWordEngine
+import com.miasistente.app.audio.tts.ElevenLabsTtsSynthesizer
+import com.miasistente.app.audio.tts.LocalPlaceholderTtsSynthesizer
+import com.miasistente.app.audio.tts.VoiceSynthesizerRouter
+import com.miasistente.app.comandos.ProcesadorComandos
 import com.miasistente.app.data.Ajustes
+import com.miasistente.app.data.SecureStorage
 import com.miasistente.app.dominio.AssistantState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -113,8 +118,15 @@ class AsistenteService : Service() {
     @Volatile private var escuchandoComandoNativo = false
 
     private val detector = VoiceDetector()
-    private val procesador by lazy {
-        com.miasistente.app.comandos.ProcesadorComandos(applicationContext)
+    private val procesador by lazy { ProcesadorComandos(applicationContext) }
+    private val voiceRouter by lazy {
+        val ajustes = Ajustes(applicationContext)
+        val storage = SecureStorage(applicationContext)
+        VoiceSynthesizerRouter(
+            context = applicationContext,
+            cloudEngine = ElevenLabsTtsSynthesizer(storage = storage, ajustes = ajustes),
+            localEngine = LocalPlaceholderTtsSynthesizer()
+        )
     }
 
     private var ultimaActualizacionUi = 0L
@@ -238,7 +250,7 @@ class AsistenteService : Service() {
     }
 
     private fun procesarFrame(muestras: ShortArray, cantidad: Int) {
-        if (escuchandoComandoNativo) return
+        if (escuchandoComandoNativo || _assistantState.value == AssistantState.SPEAKING) return
 
         val voz = detector.procesar(muestras, cantidad)
 
@@ -290,7 +302,7 @@ class AsistenteService : Service() {
         escuchandoComandoNativo = true
         contadorActivaciones++
 
-        // Liberamos el micrófono de AudioRecord para cederlo al SpeechRecognizer nativo
+        voiceRouter.stop()
         grabador?.detener()
         grabador = null
 
@@ -322,7 +334,10 @@ class AsistenteService : Service() {
                 )
 
                 _assistantState.update { AssistantState.SPEAKING }
-                delay(2000L)
+                val ttsResult = voiceRouter.speak(resultado.mensaje)
+                if (ttsResult.isFailure) {
+                    Log.w(TAG, "No se pudo sintetizar respuesta por voz", ttsResult.exceptionOrNull())
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -421,6 +436,7 @@ class AsistenteService : Service() {
 
     private fun detenerEscucha() {
         escuchandoComandoNativo = false
+        voiceRouter.stop()
         grabador?.detener()
         grabador = null
         motor?.close()
@@ -448,6 +464,7 @@ class AsistenteService : Service() {
         destruido = true
         scope.cancel()
         detenerEscucha()
+        voiceRouter.close()
         _isRunning.value = false
         Log.d(TAG, "Servicio detenido")
         super.onDestroy()
