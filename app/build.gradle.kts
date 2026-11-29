@@ -90,6 +90,7 @@ dependencies {
 
     testImplementation("org.json:json:20240303")
 
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.credentials:credentials:1.5.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
@@ -123,7 +124,6 @@ dependencies {
         isTransitive = true
     }
     implementation("net.java.dev.jna:jna:5.13.0@aar")
-
 
     // Unit testing
     testImplementation("org.junit.jupiter:junit-jupiter-api:5.11.3")
