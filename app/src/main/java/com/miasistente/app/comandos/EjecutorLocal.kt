@@ -1,21 +1,33 @@
 package com.miasistente.app.comandos
 
+import android.Manifest
+import android.app.NotificationManager
 import android.app.SearchManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
+import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
+import android.provider.AlarmClock
+import android.provider.ContactsContract
 import android.provider.MediaStore
+import android.provider.Settings
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
-/** Ejecuta intenciones locales: notas mediante apps externas, apertura de apps y música. */
+/** Ejecuta intenciones locales del sistema, reloj, apps, navegación y música sin internet. */
 class EjecutorLocal(context: Context) {
 
     companion object {
         const val PAQUETE_MUSICOLET = "in.krosbits.musicolet"
 
-        // Compartido por todas las instancias: se construye una sola vez por proceso
         @Volatile private var cache: List<Entrada>? = null
         private val bloqueo = Any()
     }
@@ -32,7 +44,6 @@ class EjecutorLocal(context: Context) {
         val clase: String
     )
 
-    /** Llamar en segundo plano al abrir la app para que el primer comando sea instantáneo. */
     fun precalentar() {
         obtenerIndice()
     }
@@ -63,8 +74,261 @@ class EjecutorLocal(context: Context) {
         is Intencion.AbrirAplicacion ->
             withContext(Dispatchers.Default) { abrirAplicacion(intencion.nombreApp) }
         is Intencion.ReproducirMusica -> reproducirMusica(intencion.consulta)
+        is Intencion.ControlSistema -> controlarSistema(intencion.accion, intencion.valor)
+        is Intencion.ConfigurarAlarma -> configurarAlarma(intencion.hora, intencion.minuto, intencion.etiqueta)
+        is Intencion.ConfigurarTemporizador -> configurarTemporizador(intencion.segundos, intencion.etiqueta)
+        is Intencion.NavegarDestino -> navegarDestino(intencion.destino)
+        is Intencion.LlamarContacto -> llamarContacto(intencion.objetivo)
         is Intencion.ConsultaIA ->
             ResultadoComando(false, "Esta consulta necesita conexión con mi servicio de inteligencia.")
+    }
+
+    // --- Control de Sistema (Linterna, Volumen, Brillo, Wi-Fi, Bluetooth, Batería) --------
+
+    private fun controlarSistema(accion: String, valor: String): ResultadoComando = when (accion) {
+        "linterna" -> controlarLinterna(valor != "apagar" && valor != "off" && valor != "desactivar")
+        "volumen" -> controlarVolumen(valor)
+        "brillo" -> controlarBrillo(valor)
+        "wifi" -> abrirPanelConectividad(wifi = true)
+        "bluetooth" -> abrirPanelConectividad(wifi = false)
+        "no_molestar" -> controlarNoMolestar(valor)
+        "bateria" -> consultarBateria()
+        else -> ResultadoComando(false, "No pude ejecutar la acción de sistema «$accion».")
+    }
+
+    private fun controlarLinterna(encender: Boolean): ResultadoComando = try {
+        val cm = appContext.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+            ?: return ResultadoComando(false, "No pude acceder al control de la linterna.")
+
+        val cameraId = cm.cameraIdList.firstOrNull { id ->
+            val chars = cm.getCameraCharacteristics(id)
+            val tieneFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            val esTrasera = chars.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+            tieneFlash && esTrasera
+        } ?: cm.cameraIdList.firstOrNull { id ->
+            cm.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        } ?: return ResultadoComando(false, "Este dispositivo no tiene flash disponible.")
+
+        cm.setTorchMode(cameraId, encender)
+        ResultadoComando(true, if (encender) "Linterna encendida." else "Linterna apagada.")
+    } catch (_: Exception) {
+        ResultadoComando(false, "No pude controlar la linterna porque la cámara está en uso.")
+    }
+
+    private fun controlarVolumen(valor: String): ResultadoComando = try {
+        val am = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val pct = valor.toIntOrNull()
+        when {
+            pct != null -> {
+                val objetivo = ((pct.coerceIn(0, 100) * max) / 100.0).toInt().coerceIn(0, max)
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, objetivo, AudioManager.FLAG_SHOW_UI)
+                ResultadoComando(true, "Volumen multimedia al ${pct.coerceIn(0, 100)} %.")
+            }
+            valor == "subir" -> {
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+                ResultadoComando(true, "Subiendo el volumen.")
+            }
+            valor == "bajar" -> {
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+                ResultadoComando(true, "Bajando el volumen.")
+            }
+            valor == "apagar" || valor == "silenciar" -> {
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI)
+                ResultadoComando(true, "Volumen silenciado.")
+            }
+            else -> {
+                val actualPct = if (max > 0) (am.getStreamVolume(AudioManager.STREAM_MUSIC) * 100) / max else 0
+                ResultadoComando(true, "El volumen multimedia está al $actualPct %.")
+            }
+        }
+    } catch (_: Exception) {
+        ResultadoComando(false, "No pude ajustar el volumen.")
+    }
+
+    private fun controlarBrillo(valor: String): ResultadoComando {
+        if (!Settings.System.canWrite(appContext)) {
+            iniciar(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+            return ResultadoComando(true, "Abriendo los ajustes de pantalla para ajustar el brillo.")
+        }
+        return try {
+            val resolver = appContext.contentResolver
+            Settings.System.putInt(
+                resolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            )
+            val actual = Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+            val pct = valor.toIntOrNull()
+            val nuevo = when {
+                pct != null -> ((pct.coerceIn(1, 100) * 255) / 100.0).toInt().coerceIn(5, 255)
+                valor == "subir" -> (actual + 50).coerceAtMost(255)
+                valor == "bajar" -> (actual - 50).coerceAtLeast(10)
+                else -> actual
+            }
+            Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS, nuevo)
+            val pctFinal = (nuevo * 100) / 255
+            ResultadoComando(true, "Brillo ajustado al $pctFinal %.")
+        } catch (_: Exception) {
+            iniciar(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+            ResultadoComando(true, "Abriendo los ajustes de pantalla.")
+        }
+    }
+
+    private fun abrirPanelConectividad(wifi: Boolean): ResultadoComando {
+        val intent = if (wifi) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                Intent(Settings.Panel.ACTION_WIFI)
+            } else {
+                Intent(Settings.ACTION_WIFI_SETTINGS)
+            }
+        } else {
+            Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+        }
+        val nombre = if (wifi) "Wi-Fi" else "Bluetooth"
+        return if (iniciar(intent)) {
+            ResultadoComando(true, "Abriendo el panel de $nombre.")
+        } else {
+            ResultadoComando(false, "No pude abrir la configuración de $nombre.")
+        }
+    }
+
+    private fun controlarNoMolestar(valor: String): ResultadoComando {
+        val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!nm.isNotificationPolicyAccessGranted) {
+            iniciar(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+            return ResultadoComando(false, "Concede acceso a No molestar para que Iris pueda activarlo automáticamente.")
+        }
+        val apagar = valor == "apagar" || valor == "desactivar"
+        nm.setInterruptionFilter(
+            if (apagar) NotificationManager.INTERRUPTION_FILTER_ALL
+            else NotificationManager.INTERRUPTION_FILTER_PRIORITY
+        )
+        return ResultadoComando(true, if (apagar) "Modo No molestar desactivado." else "Modo No molestar activado.")
+    }
+
+    private fun consultarBateria(): ResultadoComando {
+        val bm = appContext.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+        val nivel = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        val statusIntent = appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val status = statusIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val cargando = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL
+        val sufijo = if (cargando) " (cargando)" else ""
+        return ResultadoComando(true, "Tienes un $nivel % de batería$sufijo.")
+    }
+
+    // --- Alarmas y Temporizadores ----------------------------------------------------------
+
+    private fun configurarTemporizador(segundos: Int, etiqueta: String): ResultadoComando {
+        if (segundos <= 0) {
+            return ResultadoComando(false, "Indica una duración válida para el temporizador.")
+        }
+        val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
+            putExtra(AlarmClock.EXTRA_LENGTH, segundos)
+            putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+            if (etiqueta.isNotBlank()) putExtra(AlarmClock.EXTRA_MESSAGE, etiqueta)
+        }
+        return if (iniciar(intent)) {
+            val tiempo = formatearDuracion(segundos)
+            val nombre = if (etiqueta.isNotBlank()) " ($etiqueta)" else ""
+            ResultadoComando(true, "Temporizador configurado: $tiempo$nombre.")
+        } else {
+            ResultadoComando(false, "No encontré una aplicación de reloj compatible para iniciar el temporizador.")
+        }
+    }
+
+    private fun configurarAlarma(hora: Int, minuto: Int, etiqueta: String): ResultadoComando {
+        val h = hora.coerceIn(0, 23)
+        val m = minuto.coerceIn(0, 59)
+        val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+            putExtra(AlarmClock.EXTRA_HOUR, h)
+            putExtra(AlarmClock.EXTRA_MINUTES, m)
+            putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+            if (etiqueta.isNotBlank()) putExtra(AlarmClock.EXTRA_MESSAGE, etiqueta)
+        }
+        return if (iniciar(intent)) {
+            val horaTexto = String.format(Locale.getDefault(), "%02d:%02d", h, m)
+            val nombre = if (etiqueta.isNotBlank()) " ($etiqueta)" else ""
+            ResultadoComando(true, "Alarma configurada a las $horaTexto$nombre.")
+        } else {
+            ResultadoComando(false, "No encontré una aplicación de reloj compatible para poner la alarma.")
+        }
+    }
+
+    private fun formatearDuracion(totalSegundos: Int): String {
+        val horas = totalSegundos / 3600
+        val minutos = (totalSegundos % 3600) / 60
+        val segundos = totalSegundos % 60
+        return buildList {
+            if (horas > 0) add(if (horas == 1) "1 hora" else "$horas horas")
+            if (minutos > 0) add(if (minutos == 1) "1 minuto" else "$minutos minutos")
+            if (segundos > 0) add(if (segundos == 1) "1 segundo" else "$segundos segundos")
+        }.joinToString(" y ")
+    }
+
+    // --- Navegación GPS y Llamadas ---------------------------------------------------------
+
+    private fun navegarDestino(destino: String): ResultadoComando {
+        val limpio = destino.trim()
+        if (limpio.isEmpty()) return ResultadoComando(false, "¿A qué lugar quieres ir?")
+        val uri = Uri.parse("geo:0,0?q=${Uri.encode(limpio)}")
+        val intent = Intent(Intent.ACTION_VIEW, uri)
+        return if (iniciar(intent)) {
+            ResultadoComando(true, "Iniciando ruta hacia $limpio.")
+        } else {
+            ResultadoComando(false, "No encontré una aplicación de mapas instalada.")
+        }
+    }
+
+    private fun llamarContacto(objetivo: String): ResultadoComando {
+        val limpio = objetivo.trim()
+        if (limpio.isEmpty()) return ResultadoComando(false, "¿A quién quieres llamar?")
+
+        val soloDigitos = limpio.filter { it.isDigit() || it == '+' }
+        if (soloDigitos.length >= 3 && limpio.count { it.isLetter() } == 0) {
+            val dial = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(soloDigitos)}"))
+            return if (iniciar(dial)) {
+                ResultadoComando(true, "Marcando al $limpio.")
+            } else {
+                ResultadoComando(false, "No pude abrir la aplicación de teléfono.")
+            }
+        }
+
+        if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.READ_CONTACTS) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            buscarTelefonoContacto(limpio)?.let { numero ->
+                val dial = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(numero)}"))
+                if (iniciar(dial)) {
+                    return ResultadoComando(true, "Preparando llamada a $limpio.")
+                }
+            }
+        }
+
+        return if (iniciar(Intent(Intent.ACTION_DIAL))) {
+            ResultadoComando(true, "Abriendo el marcador para llamar a $limpio.")
+        } else {
+            ResultadoComando(false, "No pude abrir la aplicación de teléfono.")
+        }
+    }
+
+    private fun buscarTelefonoContacto(nombre: String): String? = try {
+        val uri = Uri.withAppendedPath(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_FILTER_URI,
+            Uri.encode(nombre)
+        )
+        appContext.contentResolver.query(
+            uri,
+            arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
+            null,
+            null,
+            null
+        )?.use { c ->
+            if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() } else null
+        }
+    } catch (_: Exception) {
+        null
     }
 
     // --- Notas: delegar el guardado a una aplicación instalada ----------------------------
@@ -84,25 +348,18 @@ class EjecutorLocal(context: Context) {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             appContext.startActivity(selector)
-            ResultadoComando(
-                true,
-                "Elige una aplicación de notas para guardar el texto."
-            )
-        } catch (e: Exception) {
-            ResultadoComando(
-                false,
-                "No pude abrir las aplicaciones disponibles para compartir la nota."
-            )
+            ResultadoComando(true, "Elige una aplicación de notas para guardar el texto.")
+        } catch (_: Exception) {
+            ResultadoComando(false, "No pude abrir las aplicaciones disponibles para compartir la nota.")
         }
     }
 
-    // --- Abrir aplicaciones (búsqueda dinámica en las apps instaladas) --------------------
+    // --- Abrir aplicaciones ----------------------------------------------------------------
 
     private fun abrirAplicacion(nombre: String): ResultadoComando {
         if (nombre.isBlank()) return ResultadoComando(false, "¿Qué aplicación quieres abrir?")
         val buscado = normalizar(nombre)
 
-        // Prioridad: Musicolet por paquete, aunque su nombre en pantalla cambie
         if ("musicolet" in buscado) {
             val intent = pm.getLaunchIntentForPackage(PAQUETE_MUSICOLET)
                 ?: return ResultadoComando(false, "Musicolet no está instalado.")
@@ -127,11 +384,9 @@ class EjecutorLocal(context: Context) {
                 .setClassName(entrada.paquete, entrada.clase)
             return Candidata(entrada.etiqueta, intent, puntos)
         }
-        // Si no aparece, se reconstruye el índice una vez (por si instalaste una app nueva)
         return mejor(obtenerIndice()) ?: mejor(obtenerIndice(forzar = true))
     }
 
-    /** Qué tan bien encaja lo pedido con el nombre de una app (0 = no encaja). */
     private fun puntaje(q: String, etiqueta: String, paquete: String): Int {
         val qc = q.replace(" ", "")
         val ec = etiqueta.replace(" ", "")
@@ -147,7 +402,7 @@ class EjecutorLocal(context: Context) {
         }
     }
 
-    // --- Música (Musicolet) --------------------------------------------------------------
+    // --- Música (Musicolet) ----------------------------------------------------------------
 
     private fun reproducirMusica(consulta: String): ResultadoComando {
         val abrir = pm.getLaunchIntentForPackage(PAQUETE_MUSICOLET)
@@ -165,12 +420,12 @@ class EjecutorLocal(context: Context) {
         return lanzar(abrir, "Musicolet abierto")
     }
 
-    // --- Utilidades ----------------------------------------------------------------------
+    // --- Utilidades ------------------------------------------------------------------------
 
     private fun iniciar(intent: Intent): Boolean = try {
         appContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true
-    } catch (e: Exception) {
+    } catch (_: Exception) {
         false
     }
 
