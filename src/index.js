@@ -1,22 +1,20 @@
 // Límites de tamaño: acotan el coste máximo de cada petición.
 const MAX_JSON_BYTES = 256 * 1024;
 const MAX_AUDIO_BYTES = 4 * 1024 * 1024;
+const MAX_TTS_CHARS = 2500;
 
-// Lista explícita de modelos de texto permitidos para generateContent.
-// TTS, Live, embeddings y transcripción tendrán rutas y clientes independientes.
+// Modelos de texto activos permitidos para generateContent (2026).
 const MODELOS_GEMINI = new Set([
-  "gemini-2.5-flash",
-  "gemini-2.5-flash-lite",
-  "gemini-3-flash-preview",
+  "gemini-3.5-flash-lite",
   "gemini-3.1-flash-lite",
   "gemini-3.5-flash",
-  "gemini-3.5-flash-lite",
   "gemini-3.6-flash",
   "gemini-3.8-flash"
 ]);
 
 const RUTA_GEMINI = /^\/v1beta\/models\/([a-z0-9.-]+):generateContent$/;
 const RUTA_AUDD = "/recognize";
+const RUTA_TTS = "/tts";
 const CAMPOS_GEMINI = ["systemInstruction", "contents", "tools", "generationConfig"];
 
 function respuesta(estado, cuerpo) {
@@ -33,15 +31,11 @@ function error(estado, mensaje) {
   return respuesta(estado, { error: { message: mensaje } });
 }
 
-// Lee un secreto sin espacios ni saltos de línea sobrantes (un salto pegado
-// junto con la clave hace fallar el encabezado y rompe la petición).
 function secreto(env, nombre) {
   const valor = env[nombre];
   return typeof valor === "string" ? valor.trim() : "";
 }
 
-// Si falta un secreto, el detalle (solo nombres, nunca valores) queda en los registros del
-// Worker; al cliente solo se le dice que el servicio no está disponible.
 function faltaSecreto(env, nombre) {
   const vistos = Object.keys(env).sort().join(", ") || "ninguna";
   console.error("Falta el secreto " + nombre + ". Variables vistas: " + vistos);
@@ -116,7 +110,92 @@ async function reconocerMusica(request, env) {
   return respuesta(audd.status, await audd.text());
 }
 
-async function consultarGemini(request, env, ruta) {
+async function sintetizarVozElevenLabs(request, env) {
+  const bytes = await leerLimitado(request, MAX_JSON_BYTES);
+  if (bytes === null) return error(413, "Petición demasiado grande");
+
+  let entrada;
+  try {
+    entrada = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return error(400, "JSON no válido");
+  }
+
+  if (!entrada || typeof entrada !== "object" || Array.isArray(entrada)) {
+    return error(400, "JSON no válido");
+  }
+
+  const texto = typeof entrada.text === "string" ? entrada.text.trim().slice(0, MAX_TTS_CHARS) : "";
+  if (!texto) {
+    return error(400, "Falta el texto a sintetizar");
+  }
+
+  const voiceIdRaw = typeof entrada.voice_id === "string" ? entrada.voice_id.trim() : "";
+  const voiceId = /^[a-zA-Z0-9_-]{8,64}$/.test(voiceIdRaw) ? voiceIdRaw : "pNInz6obpgDQGcFmaJgB";
+  const modelId = typeof entrada.model_id === "string" && entrada.model_id.trim()
+    ? entrada.model_id.trim()
+    : "eleven_flash_v2_5";
+  const outputFormatRaw = typeof entrada.output_format === "string" ? entrada.output_format.trim() : "";
+  const outputFormat = /^[a-z0-9_]{4,24}$/.test(outputFormatRaw) ? outputFormatRaw : "pcm_24000";
+
+  const payload = {
+    text: texto,
+    model_id: modelId,
+    voice_settings: entrada.voice_settings && typeof entrada.voice_settings === "object"
+      ? entrada.voice_settings
+      : { stability: 0.5, similarity_boost: 0.75 }
+  };
+
+  const urlEleven = `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}/stream?output_format=${outputFormat}`;
+  const eleven = await fetch(urlEleven, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Accept": "audio/pcm, audio/mpeg",
+      "xi-api-key": secreto(env, "ELEVEN_API_KEY")
+    },
+    body: JSON.stringify(payload)
+  });
+
+  if (!eleven.ok) {
+    const detalle = await eleven.text();
+    return new Response(detalle, {
+      status: eleven.status,
+      headers: {
+        "Content-Type": eleven.headers.get("Content-Type") || "application/json",
+        "Cache-Control": "no-store"
+      }
+    });
+  }
+
+  return new Response(eleven.body, {
+    status: 200,
+    headers: {
+      "Content-Type": eleven.headers.get("Content-Type") || "audio/pcm",
+      "Cache-Control": "no-store"
+    }
+  });
+}
+
+async function claveCacheGemini(modelo, cuerpo) {
+  const texto = JSON.stringify({ modelo, contents: cuerpo.contents });
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(texto));
+  const hex = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  return new Request(`https://cache.iris.internal/gemini/${hex}`, { method: "GET" });
+}
+
+async function llamarGoogleGemini(modelo, cuerpo, apiKey) {
+  return fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": apiKey
+    },
+    body: JSON.stringify(cuerpo)
+  });
+}
+
+async function consultarGemini(request, env, modeloInicial) {
   const bytes = await leerLimitado(request, MAX_JSON_BYTES);
   if (bytes === null) return error(413, "Consulta demasiado grande");
 
@@ -153,23 +232,59 @@ async function consultarGemini(request, env, ruta) {
     return error(400, "Falta el contenido de la consulta");
   }
 
-  const gemini = await fetch("https://generativelanguage.googleapis.com" + ruta, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-goog-api-key": secreto(env, "GEMINI_API_KEY")
-    },
-    body: JSON.stringify(cuerpo)
-  });
+  const esCacheable = !cuerpo.tools && cuerpo.contents.length === 1;
+  const cache = caches.default;
+  let cacheKey = null;
 
-  // Conserva el estado y la respuesta originales de Google para el diagnóstico Android.
+  if (esCacheable) {
+    cacheKey = await claveCacheGemini(modeloInicial, cuerpo);
+    const hit = await cache.match(cacheKey);
+    if (hit) {
+      return new Response(hit.body, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Iris-Cache": "HIT"
+        }
+      });
+    }
+  }
+
+  const apiKey = secreto(env, "GEMINI_API_KEY");
+  let gemini = await llamarGoogleGemini(modeloInicial, cuerpo, apiKey);
+
+  // Respaldo inmediato en el borde si el modelo ligero principal sufre 429/503
+  if ((gemini.status === 429 || gemini.status === 503) && modeloInicial === "gemini-3.5-flash-lite") {
+    gemini = await llamarGoogleGemini("gemini-3.1-flash-lite", cuerpo, apiKey);
+  }
+
   const contenido = await gemini.text();
+  const headersRespuesta = {
+    "Content-Type": gemini.headers.get("Content-Type") || "application/json",
+    "Cache-Control": "no-store"
+  };
+  const retryAfter = gemini.headers.get("Retry-After");
+  if (retryAfter) {
+    headersRespuesta["Retry-After"] = retryAfter;
+  }
+
+  if (gemini.status === 200 && esCacheable && cacheKey) {
+    await cache.put(
+      cacheKey,
+      new Response(contenido, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "public, max-age=300"
+        }
+      })
+    );
+  }
+
   return new Response(contenido, {
     status: gemini.status,
-    headers: {
-      "Content-Type": gemini.headers.get("Content-Type") || "application/json",
-      "Cache-Control": "no-store"
-    }
+    headers: headersRespuesta
   });
 }
 
@@ -185,11 +300,12 @@ export default {
     try {
       const ruta = new URL(request.url).pathname;
       const esAudd = ruta === RUTA_AUDD;
+      const esTts = ruta === RUTA_TTS;
       const coincidenciaGemini = ruta.match(RUTA_GEMINI);
       const modeloGemini = coincidenciaGemini?.[1] || null;
       const esGemini = modeloGemini !== null;
 
-      if (!esAudd && !esGemini) return error(404, "Ruta no encontrada");
+      if (!esAudd && !esTts && !esGemini) return error(404, "Ruta no encontrada");
       if (esGemini && !MODELOS_GEMINI.has(modeloGemini)) {
         return error(404, "Modelo no habilitado en Iris: " + modeloGemini);
       }
@@ -212,11 +328,12 @@ export default {
 
       // 3) Verificar secretos.
       if (esAudd && !secreto(env, "AUDD_API_TOKEN")) return faltaSecreto(env, "AUDD_API_TOKEN");
+      if (esTts && !secreto(env, "ELEVEN_API_KEY")) return faltaSecreto(env, "ELEVEN_API_KEY");
       if (esGemini && !secreto(env, "GEMINI_API_KEY")) return faltaSecreto(env, "GEMINI_API_KEY");
 
-      return esAudd
-        ? await reconocerMusica(request, env)
-        : await consultarGemini(request, env, ruta);
+      if (esAudd) return await reconocerMusica(request, env);
+      if (esTts) return await sintetizarVozElevenLabs(request, env);
+      return await consultarGemini(request, env, modeloGemini);
     } catch (e) {
       console.error("Error interno del Worker:", e);
       return error(500, "Error interno del servicio (" + (e && e.name ? e.name : "desconocido") + ")");
