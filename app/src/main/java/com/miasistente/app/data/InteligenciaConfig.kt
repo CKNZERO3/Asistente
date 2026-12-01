@@ -2,9 +2,11 @@ package com.miasistente.app.data
 
 import android.app.ActivityManager
 import android.content.Context
+import android.os.Build
 import android.os.StatFs
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 import java.util.UUID
 
 /** Perfiles adaptativos de modelos locales (.litertlm) según la capacidad del hardware. */
@@ -57,7 +59,9 @@ data class DiagnosticoHardware(
     val ramDisponibleMb: Long,
     val nucleosCpu: Int,
     val almacenamientoLibreMb: Long,
-    val perfilRecomendado: PerfilModeloLocal
+    val perfilRecomendado: PerfilModeloLocal,
+    val soportaLlmLocalRapido: Boolean = true,
+    val motivoNubeRecomendada: String? = null
 ) {
     fun esCompatible(perfil: PerfilModeloLocal): Boolean =
         motivoIncompatibilidad(perfil) == null
@@ -65,22 +69,35 @@ data class DiagnosticoHardware(
     fun motivoIncompatibilidad(perfil: PerfilModeloLocal): String? {
         if (perfil == PerfilModeloLocal.BASICO) return null
         if (ramTotalMb < perfil.ramTotalMinimaMb) {
-            val reqGb = String.format(java.util.Locale.US, "%.0f", perfil.ramTotalMinimaMb / 1024.0)
+            val reqGb = String.format(Locale.US, "%.0f", perfil.ramTotalMinimaMb / 1024.0)
             return "Requiere al menos $reqGb GB de RAM total para evitar cierres por memoria."
         }
         if (ramDisponibleMb < perfil.ramDisponibleMinimaMb) {
             return "RAM libre insuficiente (mínimo ${perfil.ramDisponibleMinimaMb} MB disponibles)."
         }
         if (almacenamientoLibreMb < perfil.almacenamientoMinimoMb) {
-            val reqEspacio = String.format(java.util.Locale.US, "%.1f", perfil.almacenamientoMinimoMb / 1024.0)
+            val reqEspacio = String.format(Locale.US, "%.1f", perfil.almacenamientoMinimoMb / 1024.0)
             return "Espacio insuficiente en almacenamiento (necesitas $reqEspacio GB libres)."
         }
         return null
     }
 }
 
-/** Inspecciona las capacidades reales del teléfono (RAM, CPU y almacenamiento). */
+/** Inspecciona las capacidades reales del teléfono (RAM, CPU, SoC y almacenamiento). */
 object HardwareDispositivo {
+
+    private val SOCS_LENTOS = setOf(
+        "hi6250",   // Kirin 650 / 655 / 658 / 659 (Huawei P Smart 2018, Mate 10 Lite, etc.)
+        "hi6210sft",
+        "msm8953",  // Snapdragon 625
+        "msm8937",  // Snapdragon 430
+        "sdm439",   // Snapdragon 439
+        "sdm450",   // Snapdragon 450
+        "mt6762",   // Helio P22 / G25
+        "mt6765",   // Helio P35 / G35
+        "exynos7870",
+        "exynos7884"
+    )
 
     fun inspeccionar(context: Context): DiagnosticoHardware {
         val appContext = context.applicationContext
@@ -95,11 +112,22 @@ object HardwareDispositivo {
             StatFs(appContext.filesDir.absolutePath).availableBytes / (1024L * 1024L)
         }.getOrDefault(8_192L)
 
+        val socInfo = buildString {
+            append(Build.HARDWARE).append(' ').append(Build.BOARD)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                append(' ').append(Build.SOC_MODEL)
+            }
+        }.lowercase(Locale.US)
+
+        val esLowRam = am?.isLowRamDevice == true
+
         return evaluar(
             ramTotalMb = ramTotalMb,
             ramDisponibleMb = ramDisponibleMb,
             nucleosCpu = nucleosCpu,
-            almacenamientoLibreMb = almacenamientoLibreMb
+            almacenamientoLibreMb = almacenamientoLibreMb,
+            hardwareSoc = socInfo,
+            esLowRamDevice = esLowRam
         )
     }
 
@@ -107,7 +135,9 @@ object HardwareDispositivo {
         ramTotalMb: Long,
         ramDisponibleMb: Long,
         nucleosCpu: Int,
-        almacenamientoLibreMb: Long
+        almacenamientoLibreMb: Long,
+        hardwareSoc: String = "",
+        esLowRamDevice: Boolean = false
     ): DiagnosticoHardware {
         val base = DiagnosticoHardware(
             ramTotalMb = ramTotalMb,
@@ -121,7 +151,23 @@ object HardwareDispositivo {
             base.esCompatible(PerfilModeloLocal.INTERMEDIO) && nucleosCpu >= 6 -> PerfilModeloLocal.INTERMEDIO
             else -> PerfilModeloLocal.BASICO
         }
-        return base.copy(perfilRecomendado = recomendado)
+
+        val socNorm = hardwareSoc.lowercase(Locale.US)
+        val esSocLento = SOCS_LENTOS.any { socNorm.contains(it) }
+        val pocaRamParaLlm = esLowRamDevice || ramTotalMb < 4_600L || nucleosCpu < 6
+
+        val soportaLlmRapido = !esSocLento && !pocaRamParaLlm
+        val motivoNube = when {
+            esSocLento -> "Procesador de bajo consumo detectado: Iris usará la nube para responder rápido y habilidades locales sin cargar modelos pesados en RAM."
+            pocaRamParaLlm -> "Memoria RAM ajustada (≤ 4 GB): Iris priorizará la nube para evitar tiempos de carga largos en el dispositivo."
+            else -> null
+        }
+
+        return base.copy(
+            perfilRecomendado = recomendado,
+            soportaLlmLocalRapido = soportaLlmRapido,
+            motivoNubeRecomendada = motivoNube
+        )
     }
 }
 
@@ -151,7 +197,7 @@ enum class ProveedorIA(
         requiereApiKey = true,
         requiereEndpoint = false,
         endpointDefecto = "https://generativelanguage.googleapis.com/v1beta/models",
-        modeloDefecto = "gemini-2.5-flash"
+        modeloDefecto = "gemini-3.5-flash-lite"
     ),
     OPENAI_COMPATIBLE(
         id = "openai_compatible",
@@ -195,7 +241,7 @@ enum class ModoEjecucionLocal(
 ) {
     HIBRIDO(
         id = "hibrido",
-        titulo = "Híbrido inteligente (Recomendado)",
+        titulo = "Híbrido inteligente",
         descripcion = "Tareas ligeras y memoria personal en local; consultas complejas en la nube."
     ),
     PRIORIZAR_LOCAL(
@@ -205,8 +251,8 @@ enum class ModoEjecucionLocal(
     ),
     SOLO_NUBE(
         id = "solo_nube",
-        titulo = "Priorizar nube",
-        descripcion = "Usa el proveedor en la nube siempre que haya conexión a internet."
+        titulo = "Priorizar nube (Recomendado en gama de entrada)",
+        descripcion = "Usa siempre la nube para IA y deja en el teléfono las acciones rápidas sin gastar RAM."
     );
 
     companion object {
@@ -251,12 +297,6 @@ data class ReglaComportamiento(
     val activa: Boolean = true
 )
 
-/**
- * Configuración persistente de Inteligencia Personalizada (Sprint 3):
- * - Proveedores de IA, modelos locales (.litertlm) y almacenamiento cifrado de API Keys.
- * - Conectores externos (Google Keep, Calendario, Archivos/Drive, Búsqueda Web).
- * - Listas de instrucciones personalizadas que aplican tanto en local como en la nube.
- */
 class InteligenciaConfig(context: Context) {
 
     private val appContext = context.applicationContext
@@ -283,7 +323,12 @@ class InteligenciaConfig(context: Context) {
         }
 
     var modoEjecucionLocal: ModoEjecucionLocal
-        get() = ModoEjecucionLocal.desdeId(prefs.getString(KEY_MODO_LOCAL, null))
+        get() {
+            val guardado = prefs.getString(KEY_MODO_LOCAL, null)
+            if (guardado != null) return ModoEjecucionLocal.desdeId(guardado)
+            val hw = HardwareDispositivo.inspeccionar(appContext)
+            return if (hw.soportaLlmLocalRapido) ModoEjecucionLocal.HIBRIDO else ModoEjecucionLocal.SOLO_NUBE
+        }
         set(valor) {
             prefs.edit().putString(KEY_MODO_LOCAL, valor.id).apply()
         }
@@ -358,8 +403,6 @@ class InteligenciaConfig(context: Context) {
 
     fun tieneApiKey(proveedor: ProveedorIA): Boolean =
         secureStorage.tieneApiKey(proveedor.id)
-
-    // --- Instrucciones y listas de comportamiento -----------------------------------------
 
     fun obtenerReglas(): List<ReglaComportamiento> =
         deserializarReglas(prefs.getString(KEY_REGLAS, null))
