@@ -2,10 +2,6 @@ package com.miasistente.app.comandos
 
 /**
  * Recuerda qué modelos agotaron su cuota para no seguir golpeándolos.
- *
- * Con el plan gratuito, cada intento fallido gasta una petición. Tras un 429 de Google
- * el modelo queda en pausa 60 s; si vuelve a fallar la pausa se duplica (máx. 15 min).
- * Un éxito reinicia el modelo.
  */
 class CuotaModelos(private val reloj: () -> Long = System::currentTimeMillis) {
 
@@ -22,11 +18,12 @@ class CuotaModelos(private val reloj: () -> Long = System::currentTimeMillis) {
     }
 
     @Synchronized
-    fun registrarAgotada(modelo: String) {
+    fun registrarAgotada(modelo: String, retryAfterSegundos: Long? = null) {
         val n = (fallos[modelo] ?: 0) + 1
         fallos[modelo] = n
-        val espera = (BASE_MS shl (n - 1).coerceAtMost(4)).coerceAtMost(MAX_MS)
-        hasta[modelo] = reloj() + espera
+        val backoffMs = (BASE_MS shl (n - 1).coerceAtMost(4)).coerceAtMost(MAX_MS)
+        val sugeridaMs = retryAfterSegundos?.let { (it * 1000L).coerceIn(5_000L, MAX_MS) } ?: 0L
+        hasta[modelo] = reloj() + maxOf(backoffMs, sugeridaMs)
     }
 
     @Synchronized
