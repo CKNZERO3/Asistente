@@ -142,9 +142,6 @@ dependencies {
     }
     implementation("net.java.dev.jna:jna:5.13.0@aar")
 
-    // Security
-    implementation("androidx.security:security-crypto:1.1.0-alpha06")
-
     // Unit testing
     testImplementation("org.junit.jupiter:junit-jupiter-api:5.11.3")
     testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.11.3")
