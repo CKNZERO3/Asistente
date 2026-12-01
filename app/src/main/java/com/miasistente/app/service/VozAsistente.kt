@@ -3,6 +3,11 @@ package com.miasistente.app.service
 import android.content.Context
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import com.miasistente.app.audio.tts.ElevenLabsTtsSynthesizer
+import com.miasistente.app.audio.tts.VoiceSynthesizerRouter
+import com.miasistente.app.data.Ajustes
+import com.miasistente.app.data.SecureStorage
+import com.miasistente.app.dominio.VoiceSynthesizer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,14 +17,38 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 
 class VozAsistente(context: Context) {
+    private val appContext = context.applicationContext
+
     @Volatile private var listo = false
     private var tts: TextToSpeech? = null
 
     private val _isSpeaking = MutableStateFlow(false)
     val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
 
+    private val localSystemSynthesizer = object : VoiceSynthesizer {
+        override val engineId: String = "android_system_tts"
+        override fun isAvailable(): Boolean = tts != null
+        override suspend fun speak(text: String): Result<Unit> {
+            hablarSistema(text)
+            return Result.success(Unit)
+        }
+        override fun stop() {
+            runCatching { tts?.stop() }
+        }
+        override fun close() = Unit
+    }
+
+    private val router = VoiceSynthesizerRouter(
+        context = appContext,
+        cloudEngine = ElevenLabsTtsSynthesizer(
+            storage = SecureStorage(appContext),
+            ajustes = Ajustes(appContext)
+        ),
+        localEngine = localSystemSynthesizer
+    )
+
     init {
-        tts = TextToSpeech(context.applicationContext) { estado ->
+        tts = TextToSpeech(appContext) { estado ->
             if (estado == TextToSpeech.SUCCESS) {
                 val motor = tts
                 if (motor != null) {
@@ -44,59 +73,50 @@ class VozAsistente(context: Context) {
     suspend fun hablar(texto: String) {
         val limpio = limpiarTextoParaVoz(texto)
         if (limpio.isBlank()) return
-        val motor = esperarListo() ?: return
-        val id = "iris-${System.nanoTime()}"
-        val fin = CompletableDeferred<Unit>()
-
-        motor.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {
-                if (utteranceId == id) _isSpeaking.value = true
-            }
-            override fun onDone(utteranceId: String?) {
-                if (utteranceId == id) {
-                    _isSpeaking.value = false
-                    fin.complete(Unit)
-                }
-            }
-            @Suppress("OVERRIDE_DEPRECATION")
-            override fun onError(utteranceId: String?) {
-                if (utteranceId == id) {
-                    _isSpeaking.value = false
-                    fin.complete(Unit)
-                }
-            }
-        })
-
         _isSpeaking.value = true
-        val resultado = motor.speak(limpio, TextToSpeech.QUEUE_FLUSH, null, id)
-        if (resultado == TextToSpeech.ERROR) {
-            _isSpeaking.value = false
-            return
-        }
         try {
-            withTimeoutOrNull(25_000L) { fin.await() }
+            router.speak(limpio)
         } finally {
             _isSpeaking.value = false
         }
     }
 
+    private suspend fun hablarSistema(limpio: String) {
+        val motor = esperarListo() ?: return
+        val id = "iris-${System.nanoTime()}"
+        val fin = CompletableDeferred<Unit>()
+
+        motor.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) = Unit
+            override fun onDone(utteranceId: String?) {
+                if (utteranceId == id) fin.complete(Unit)
+            }
+            @Suppress("OVERRIDE_DEPRECATION")
+            override fun onError(utteranceId: String?) {
+                if (utteranceId == id) fin.complete(Unit)
+            }
+        })
+
+        val resultado = motor.speak(limpio, TextToSpeech.QUEUE_FLUSH, null, id)
+        if (resultado == TextToSpeech.ERROR) return
+        withTimeoutOrNull(25_000L) { fin.await() }
+    }
+
     fun detener() {
-        try {
-            tts?.stop()
-        } catch (_: Exception) {
-        }
+        router.stop()
+        runCatching { tts?.stop() }
         _isSpeaking.value = false
     }
 
     fun cerrar() {
-        try {
+        detener()
+        router.close()
+        runCatching {
             tts?.stop()
             tts?.shutdown()
-        } catch (_: Exception) {
         }
         tts = null
         listo = false
-        _isSpeaking.value = false
     }
 
     companion object {
@@ -110,10 +130,6 @@ class VozAsistente(context: Context) {
         private val simbolosMarkdown = Regex("""[*_`#~]+""")
         private val espaciosMultiples = Regex("""\s{2,}""")
 
-        /**
-         * Elimina acotaciones escénicas (*sonrisa*, [ríe], (sonrisa)), emojis y símbolos
-         * de formato Markdown para que el sintetizador lea únicamente texto natural.
-         */
         fun limpiarTextoParaVoz(texto: String): String {
             return texto
                 .replace(acotacionEmocionalParentesis, " ")
