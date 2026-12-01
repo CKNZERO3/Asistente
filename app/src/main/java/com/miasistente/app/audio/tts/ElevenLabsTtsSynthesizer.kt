@@ -4,6 +4,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.util.Log
+import com.miasistente.app.BuildConfig
 import com.miasistente.app.data.Ajustes
 import com.miasistente.app.data.SecureStorage
 import com.miasistente.app.dominio.VoiceSynthesizer
@@ -26,7 +27,8 @@ class ElevenLabsTtsSynthesizer(
 
     companion object {
         private const val TAG = "ElevenLabsTTS"
-        private const val BASE_URL = "https://api.elevenlabs.io/v1/text-to-speech"
+        private const val WORKER_TTS_URL = "https://asistente.cristian-nava-ruido.workers.dev/tts"
+        private const val DIRECT_BASE_URL = "https://api.elevenlabs.io/v1/text-to-speech"
         const val DEFAULT_MODEL_ID = "eleven_flash_v2_5"
         private const val SAMPLE_RATE = 24_000
         private const val BYTES_PER_SAMPLE = 2 // PCM 16-bit mono
@@ -39,20 +41,22 @@ class ElevenLabsTtsSynthesizer(
     @Volatile private var activeTrack: AudioTrack? = null
     @Volatile private var stopRequested = false
 
-    override fun isAvailable(): Boolean = storage.tieneElevenLabsApiKey()
+    override fun isAvailable(): Boolean = true
 
     override suspend fun speak(text: String): Result<Unit> = withContext(Dispatchers.IO) {
         val cleanText = text.trim()
         if (cleanText.isEmpty()) return@withContext Result.success(Unit)
 
-        val apiKey = storage.obtenerElevenLabsApiKey()
-            ?: return@withContext Result.failure(IllegalStateException("Falta la API Key de ElevenLabs."))
-
         stop()
         stopRequested = false
 
+        val directApiKey = storage.obtenerElevenLabsApiKey()
         try {
-            streamPcmAndPlay(apiKey = apiKey, voiceId = ajustes.elevenLabsVoiceId, text = cleanText)
+            streamPcmAndPlay(
+                directApiKey = directApiKey,
+                voiceId = ajustes.elevenLabsVoiceId,
+                text = cleanText
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             stop()
@@ -65,10 +69,15 @@ class ElevenLabsTtsSynthesizer(
         }
     }
 
-    private suspend fun streamPcmAndPlay(apiKey: String, voiceId: String, text: String) {
+    private suspend fun streamPcmAndPlay(directApiKey: String?, voiceId: String, text: String) {
+        val usarProxyWorker = directApiKey.isNullOrBlank()
         val payload = JSONObject().apply {
             put("text", text)
             put("model_id", modelId)
+            if (usarProxyWorker) {
+                put("voice_id", voiceId)
+                put("output_format", "pcm_$SAMPLE_RATE")
+            }
             put(
                 "voice_settings",
                 JSONObject().apply {
@@ -78,15 +87,26 @@ class ElevenLabsTtsSynthesizer(
             )
         }
 
-        val endpoint = URL("$BASE_URL/$voiceId/stream?output_format=pcm_$SAMPLE_RATE")
+        val endpoint = if (usarProxyWorker) {
+            URL(WORKER_TTS_URL)
+        } else {
+            URL("$DIRECT_BASE_URL/$voiceId/stream?output_format=pcm_$SAMPLE_RATE")
+        }
+
         val connection = (endpoint.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 10_000
             readTimeout = 30_000
             doOutput = true
-            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
             setRequestProperty("Accept", "audio/pcm")
-            setRequestProperty("xi-api-key", apiKey)
+            if (usarProxyWorker) {
+                if (BuildConfig.APP_TOKEN.isNotBlank()) {
+                    setRequestProperty("X-App-Token", BuildConfig.APP_TOKEN)
+                }
+            } else {
+                setRequestProperty("xi-api-key", directApiKey)
+            }
         }
         activeConnection = connection
 
@@ -189,6 +209,7 @@ class ElevenLabsTtsSynthesizer(
         val obj = JSONObject(json)
         obj.optJSONObject("detail")?.optString("message")?.takeIf { it.isNotBlank() }
             ?: obj.optString("detail").takeIf { it.isNotBlank() }
+            ?: obj.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() }
     } catch (_: Exception) {
         null
     }
