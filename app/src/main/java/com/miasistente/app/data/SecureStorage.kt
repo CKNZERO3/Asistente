@@ -6,6 +6,10 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.miasistente.app.BuildConfig
 
+/**
+ * Almacena claves de API de forma cifrada mediante Android Keystore (AES-256-GCM / AES-256-SIV).
+ * Soporta tanto las claves predeterminadas (Gemini / ElevenLabs) como proveedores externos por ID.
+ */
 class SecureStorage(context: Context) {
 
     private val appContext = context.applicationContext
@@ -20,8 +24,15 @@ class SecureStorage(context: Context) {
         }
     }
 
+    // --- Clave Gemini predeterminada -----------------------------------------------------
+
     fun guardarApiKey(clave: String) {
-        prefs.edit().putString(KEY_GEMINI_API, clave.trim()).apply()
+        val limpia = clave.trim()
+        if (limpia.isEmpty()) {
+            borrarApiKey()
+            return
+        }
+        prefs.edit().putString(KEY_GEMINI_API, limpia).apply()
     }
 
     fun obtenerApiKey(): String? =
@@ -33,8 +44,15 @@ class SecureStorage(context: Context) {
         prefs.edit().remove(KEY_GEMINI_API).apply()
     }
 
+    // --- Clave ElevenLabs (TTS) ----------------------------------------------------------
+
     fun guardarElevenLabsApiKey(clave: String) {
-        prefs.edit().putString(KEY_ELEVENLABS_API, clave.trim()).apply()
+        val limpia = clave.trim()
+        if (limpia.isEmpty()) {
+            borrarElevenLabsApiKey()
+            return
+        }
+        prefs.edit().putString(KEY_ELEVENLABS_API, limpia).apply()
     }
 
     fun obtenerElevenLabsApiKey(): String? =
@@ -46,10 +64,33 @@ class SecureStorage(context: Context) {
         prefs.edit().remove(KEY_ELEVENLABS_API).apply()
     }
 
+    // --- Claves por proveedor externo (InteligenciaConfig) -------------------------------
+
+    fun guardarApiKey(proveedorId: String, apiKey: String) {
+        val limpia = apiKey.trim()
+        if (limpia.isEmpty()) {
+            eliminarApiKey(proveedorId)
+            return
+        }
+        prefs.edit().putString(clavePref(proveedorId), limpia).apply()
+    }
+
+    fun obtenerApiKey(proveedorId: String): String =
+        prefs.getString(clavePref(proveedorId), null)?.trim().orEmpty()
+
+    fun eliminarApiKey(proveedorId: String) {
+        prefs.edit().remove(clavePref(proveedorId)).apply()
+    }
+
+    fun tieneApiKey(proveedorId: String): Boolean =
+        obtenerApiKey(proveedorId).isNotBlank()
+
+    // --- Inicialización de EncryptedSharedPreferences ------------------------------------
+
     private fun crearPrefs(): SharedPreferences =
         try {
             abrirPrefsCifradas()
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             appContext.deleteSharedPreferences(FILE_NAME)
             abrirPrefsCifradas()
         }
@@ -67,6 +108,8 @@ class SecureStorage(context: Context) {
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
     }
+
+    private fun clavePref(proveedorId: String) = "api_key_$proveedorId"
 
     private companion object {
         const val FILE_NAME = "asistente_secure_prefs"
