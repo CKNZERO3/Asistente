@@ -16,7 +16,7 @@ sealed interface Intencion {
 
 data class ResultadoComando(val exito: Boolean, val mensaje: String)
 
-private val MARCAS = Regex("\p{Mn}+")
+private val MARCAS = Regex("""\p{Mn}+""")
 
 /** Minúsculas y sin acentos ("Cámara" → "camara"). */
 internal fun normalizar(texto: String): String =
@@ -65,10 +65,10 @@ class IntentParser {
         fun regla(patron: String, crear: (String) -> Intencion) = Regex(patron) to crear
 
         val REGLAS = listOf(
-            regla("""^(?:abre(?:me)?|abrir|ejecuta(?:me)?|ejecutar|lanza)\s*(?:(?:la|el)\s+)?(?:(?:aplicacion|app)\s+)?(?:de\s+)?(.+)$""") {
+            regla("""^(?:abre(?:me)?|abrir|ejecuta(?:me)?|ejecutar|lanza) \s*(?:(?:la|el)\s+)?(?:(?:aplicacion|app)\s+)?(?:de\s+)?(.+)$""") {
                 Intencion.AbrirAplicacion(it)
             },
-            regla("""^(?:(?:pon|poner)(?:me)?(?!\s+(?:una |un |el |la )?(?:alarma|temporizador|cronometro|recordatorio|volumen|brillo|linterna|luz|modo))|reproduce(?:me)?|reproducir|escuchar)\s*(?:(?:(?:la |el )?(?:musica|cancion|tema)|algo)\s*)?(?:de\s+)?(.*?)(?:\s+(?:en|con|usando)\s+musicolet)?\s*$""") {
+            regla("""^(?:(?:pon|poner)(?:me)?(?!\s+(?:una |un |el |la )?(?:alarma|temporizador|cronometro|recordatorio|volumen|brillo|linterna|luz|modo) )|reproduce(?:me)?|reproducir|escuchar) \s*(?:(?:(?:la |el )?(?:musica|cancion|tema)|algo) \s*)?(?:de\s+)?(.*?)(?:\s+(?:en|con|usando)\s+musicolet)?\s*$""") {
                 Intencion.ReproducirMusica(it)
             }
         )
@@ -220,7 +220,7 @@ class IntentParser {
     }
 
     private fun parsearTemporizador(restoNorm: String, cuerpoOriginal: String): Intencion.ConfigurarTemporizador? {
-        val unidades = Regex("""(\d+)\s*(horas?|hrs?|h|minutos?|mins?|m|segundos?|segs?|s)""").findAll(restoNorm).toList()
+        val unidades = Regex("""(\d+)\s*(horas?|hrs?|h|minutos?|mins?|m|segundos?|segs?|s) """).findAll(restoNorm).toList()
         if (unidades.isEmpty()) return null
 
         var totalSegundos = 0
