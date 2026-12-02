@@ -11,6 +11,11 @@ sealed interface Intencion {
     data class ConfigurarTemporizador(val segundos: Int, val etiqueta: String = "") : Intencion
     data class NavegarDestino(val destino: String) : Intencion
     data class LlamarContacto(val objetivo: String) : Intencion
+    data class GenerarDocumento(
+        val titulo: String,
+        val contenido: String,
+        val formato: String = "pdf"
+    ) : Intencion
     data class ConsultaIA(val pregunta: String) : Intencion
 }
 
@@ -19,7 +24,6 @@ data class ResultadoComando(
     val mensaje: String,
     val adjuntos: List<com.miasistente.app.ui.ChatAttachment> = emptyList()
 )
-data class ResultadoComando(val exito: Boolean, val mensaje: String)
 
 private val MARCAS = Regex("""\p{Mn}+""")
 
