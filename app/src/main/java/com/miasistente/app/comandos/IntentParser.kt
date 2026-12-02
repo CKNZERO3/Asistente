@@ -14,6 +14,11 @@ sealed interface Intencion {
     data class ConsultaIA(val pregunta: String) : Intencion
 }
 
+data class ResultadoComando(
+    val exito: Boolean,
+    val mensaje: String,
+    val adjuntos: List<com.miasistente.app.ui.ChatAttachment> = emptyList()
+)
 data class ResultadoComando(val exito: Boolean, val mensaje: String)
 
 private val MARCAS = Regex("""\p{Mn}+""")
