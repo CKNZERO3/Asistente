@@ -357,6 +357,20 @@ fun IntelligencePage(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
                     )
+                    hardware.motivoNubeRecomendada?.let { avisoHw ->
+                        Text(
+                            text = avisoHw,
+                            color = p.muted,
+                            fontSize = 12.sp
+                        )
+                    }
+                    if (modeloInstalado) {
+                        Text(
+                            text = "Respaldo sin internet activo: el modelo local responderá automáticamente si pierdes conexión o eliges modo local.",
+                            color = p.muted,
+                            fontSize = 12.sp
+                        )
+                    }
                     if (modeloInstalado) {
                         TextButton(
                             onClick = {
