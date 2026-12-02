@@ -242,7 +242,11 @@ class ModeloLocal(context: Context) {
     }
 
     /** Genera una respuesta con el modelo local. Falla (sin lanzar) si no está instalado. */
-    suspend fun generar(instruccionSistema: String, pregunta: String): Result<String> =
+    suspend fun generar(
+        instruccionSistema: String,
+        pregunta: String,
+        maxTokensSalida: Int = MAX_TOKENS_SALIDA
+    ): Result<String> =
         withContext(Dispatchers.Default) {
             if (!disponible()) {
                 return@withContext Result.failure(IllegalStateException("El modelo local no está instalado."))
@@ -255,17 +259,18 @@ class ModeloLocal(context: Context) {
                         samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = 0.4)
                     )
                     motor.createConversation(configuracion).use { conversacion ->
-                        conversacion
-                            .sendMessage(Message.user(pregunta), maxOutputToken = MAX_TOKENS_SALIDA)
+                        val crudo = conversacion
+                            .sendMessage(Message.user(pregunta), maxOutputToken = maxTokensSalida)
                             .toString()
-                            .trim()
+                        limpiarSalidaModeloLocal(crudo)
                     }.also { if (it.isEmpty()) error("El modelo local no devolvió texto.") }
                 }
                 programarCierre()
                 resultado
             }
         }
-        /** True si el motor LiteRT-LM ya está cargado en RAM (evita arranque en frío). */
+
+    /** True si el motor LiteRT-LM ya está cargado en RAM (evita arranque en frío). */
     fun estaCargadoEnMemoria(): Boolean = motorCargado != null
 
     /** Inferencia ultracorta de 2 tokens para clasificación binaria (0 o 1). */
@@ -279,10 +284,11 @@ class ModeloLocal(context: Context) {
                         samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0)
                     )
                     motor.createConversation(configuracion).use { conversacion ->
-                        conversacion
-                            .sendMessage(Message.user(prompt), maxOutputToken = 2)
-                            .toString()
-                            .trim()
+                        limpiarSalidaModeloLocal(
+                            conversacion
+                                .sendMessage(Message.user(prompt), maxOutputToken = 2)
+                                .toString()
+                        )
                     }
                 }.getOrDefault("")
                 programarCierre()
@@ -316,6 +322,14 @@ class ModeloLocal(context: Context) {
         @Volatile private var trabajoDescarga: Job? = null
         @Volatile private var motorCargado: Engine? = null
         @Volatile private var cierre: Job? = null
+
+        fun limpiarSalidaModeloLocal(raw: String): String {
+            return raw
+                .replace(Regex("""<\|channel>thought[\s\S]*?<channel\|>""", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("""<thought>[\s\S]*?</thought>""", RegexOption.IGNORE_CASE), "")
+                .replace("<end_of_turn>", "", ignoreCase = true)
+                .trim()
+        }
 
         private fun cerrarMotor() {
             cierre?.cancel()
