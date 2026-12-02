@@ -93,6 +93,9 @@ class EjecutorLocal(context: Context) {
         "bluetooth" -> abrirPanelConectividad(wifi = false)
         "no_molestar" -> controlarNoMolestar(valor)
         "bateria" -> consultarBateria()
+        "multimedia" -> controlarMultimedia(valor)
+        "memoria_ram" -> consultarRam()
+        "almacenamiento" -> consultarAlmacenamiento()
         else -> ResultadoComando(false, "No pude ejecutar la acción de sistema «$accion».")
     }
 
@@ -136,6 +139,10 @@ class EjecutorLocal(context: Context) {
             valor == "apagar" || valor == "silenciar" -> {
                 am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI)
                 ResultadoComando(true, "Volumen silenciado.")
+            }
+            valor == "activar" || valor == "encender" -> {
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, AudioManager.FLAG_SHOW_UI)
+                ResultadoComando(true, "Sonido activado.")
             }
             else -> {
                 val actualPct = if (max > 0) (am.getStreamVolume(AudioManager.STREAM_MUSIC) * 100) / max else 0
@@ -216,6 +223,45 @@ class EjecutorLocal(context: Context) {
             status == BatteryManager.BATTERY_STATUS_FULL
         val sufijo = if (cargando) " (cargando)" else ""
         return ResultadoComando(true, "Tienes un $nivel % de batería$sufijo.")
+    }
+
+    private fun controlarMultimedia(valor: String): ResultadoComando = try {
+        val am = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val keyCode = when (valor) {
+            "pausar" -> android.view.KeyEvent.KEYCODE_MEDIA_PAUSE
+            "reproducir" -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY
+            "siguiente" -> android.view.KeyEvent.KEYCODE_MEDIA_NEXT
+            "anterior" -> android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            "detener" -> android.view.KeyEvent.KEYCODE_MEDIA_STOP
+            else -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+        }
+        am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, keyCode))
+        am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, keyCode))
+        val texto = when (valor) {
+            "pausar" -> "Reproducción pausada."
+            "reproducir" -> "Reproducción reanudada."
+            "siguiente" -> "Siguiente pista."
+            "anterior" -> "Pista anterior."
+            "detener" -> "Reproducción detenida."
+            else -> "Control multimedia enviado."
+        }
+        ResultadoComando(true, texto)
+    } catch (_: Exception) {
+        ResultadoComando(false, "No pude controlar la reproducción multimedia.")
+    }
+
+    private fun consultarRam(): ResultadoComando {
+        val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val info = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        val libreMb = info.availMem / (1024L * 1024L)
+        val totalMb = info.totalMem / (1024L * 1024L)
+        return ResultadoComando(true, "Tienes $libreMb MB de RAM disponibles de $totalMb MB totales.")
+    }
+
+    private fun consultarAlmacenamiento(): ResultadoComando {
+        val stat = android.os.StatFs(appContext.filesDir.absolutePath)
+        val libreGb = stat.availableBytes / (1024.0 * 1024.0 * 1024.0)
+        return ResultadoComando(true, String.format(Locale.US, "Quedan %.1f GB libres en el almacenamiento interno.", libreGb))
     }
 
     // --- Alarmas y Temporizadores ----------------------------------------------------------
