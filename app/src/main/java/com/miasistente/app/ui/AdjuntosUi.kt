@@ -1,25 +1,29 @@
 package com.miasistente.app.ui
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -33,11 +37,14 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.InputStream
 import java.net.URL
 import java.util.Locale
@@ -117,7 +124,7 @@ private fun leerRotacion(context: Context, uri: Uri): Int {
     }
 }
 
-/** Previsualización dentro de la burbuja: miniatura para imágenes, tarjeta para otros archivos. */
+/** Previsualización dentro de la burbuja: miniatura para imágenes, tarjeta interactiva para otros archivos. */
 @Composable
 internal fun AttachmentPreview(attachment: ChatAttachment, onAccent: Boolean) {
     if (attachment.isImage) {
@@ -153,6 +160,7 @@ internal fun AttachmentPreview(attachment: ChatAttachment, onAccent: Boolean) {
 
 @Composable
 private fun FileCard(attachment: ChatAttachment, onAccent: Boolean) {
+    val context = LocalContext.current
     val palette = LocalIrisPalette.current
     val textColor = if (onAccent) Color.White else palette.text
     val subColor = if (onAccent) Color.White.copy(alpha = 0.75f) else palette.muted
@@ -160,7 +168,13 @@ private fun FileCard(attachment: ChatAttachment, onAccent: Boolean) {
     val detalle = listOfNotNull(tipo, attachment.sizeBytes?.let(::formatearTamano)).joinToString(" · ")
 
     Row(
-        modifier = Modifier.widthIn(max = 240.dp).padding(horizontal = 4.dp, vertical = 2.dp),
+        modifier = Modifier
+            .widthIn(max = 260.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClickLabel = "Abrir archivo") {
+                abrirArchivoAdjunto(context, attachment)
+            }
+            .padding(horizontal = 4.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Start
     ) {
@@ -179,7 +193,7 @@ private fun FileCard(attachment: ChatAttachment, onAccent: Boolean) {
             )
         }
         Spacer(Modifier.width(10.dp))
-        Column {
+        Column(modifier = Modifier.weight(1f, fill = false)) {
             Text(
                 attachment.name,
                 color = textColor,
@@ -189,6 +203,46 @@ private fun FileCard(attachment: ChatAttachment, onAccent: Boolean) {
             )
             Text(detalle, color = subColor, fontSize = 11.sp)
         }
+        Spacer(Modifier.width(8.dp))
+        Icon(
+            imageVector = Icons.Outlined.OpenInNew,
+            contentDescription = "Abrir o compartir archivo",
+            tint = subColor,
+            modifier = Modifier.size(16.dp)
+        )
+    }
+}
+
+private fun abrirArchivoAdjunto(context: Context, attachment: ChatAttachment) {
+    runCatching {
+        val parsed = Uri.parse(attachment.uri)
+        val shareUri = if (parsed.scheme == "file" && parsed.path != null) {
+            FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.archivos",
+                File(parsed.path!!)
+            )
+        } else {
+            parsed
+        }
+        val mime = attachment.mime
+            ?: context.contentResolver.getType(shareUri)
+            ?: when (attachment.name.substringAfterLast('.', "").lowercase()) {
+                "pdf" -> "application/pdf"
+                "txt", "md", "log", "csv" -> "text/plain"
+                else -> "*/*"
+            }
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(shareUri, mime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(viewIntent, "Abrir o compartir ${attachment.name}"))
+    }.onFailure {
+        Toast.makeText(
+            context,
+            "No encontré una app compatible para abrir ${attachment.name}",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 }
 
