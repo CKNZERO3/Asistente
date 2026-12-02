@@ -242,12 +242,7 @@ class ModeloLocal(context: Context) {
     }
 
     /** Genera una respuesta con el modelo local. Falla (sin lanzar) si no está instalado. */
-    suspend fun generar(
-        instruccionSistema: String,
-        pregunta: String,
-        maxTokensSalida: Int = MAX_TOKENS_SALIDA,
-        temperatura: Double = 0.4
-    ): Result<String> =
+    suspend fun generar(instruccionSistema: String, pregunta: String): Result<String> =
         withContext(Dispatchers.Default) {
             if (!disponible()) {
                 return@withContext Result.failure(IllegalStateException("El modelo local no está instalado."))
@@ -257,21 +252,20 @@ class ModeloLocal(context: Context) {
                     val motor = motorCargado ?: crearMotor().also { motorCargado = it }
                     val configuracion = ConversationConfig(
                         systemInstruction = Contents.of(instruccionSistema),
-                        samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = temperatura)
+                        samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = 0.4)
                     )
                     motor.createConversation(configuracion).use { conversacion ->
-                        val crudo = conversacion
-                            .sendMessage(Message.user(pregunta), maxOutputToken = maxTokensSalida)
+                        conversacion
+                            .sendMessage(Message.user(pregunta), maxOutputToken = MAX_TOKENS_SALIDA)
                             .toString()
-                        limpiarRespuestaModelo(crudo)
+                            .trim()
                     }.also { if (it.isEmpty()) error("El modelo local no devolvió texto.") }
                 }
                 programarCierre()
                 resultado
             }
         }
-
-    /** True si el motor LiteRT-LM ya está cargado en RAM (evita arranque en frío). */
+        /** True si el motor LiteRT-LM ya está cargado en RAM (evita arranque en frío). */
     fun estaCargadoEnMemoria(): Boolean = motorCargado != null
 
     /** Inferencia ultracorta de 2 tokens para clasificación binaria (0 o 1). */
@@ -285,11 +279,10 @@ class ModeloLocal(context: Context) {
                         samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0)
                     )
                     motor.createConversation(configuracion).use { conversacion ->
-                        limpiarRespuestaModelo(
-                            conversacion
-                                .sendMessage(Message.user(prompt), maxOutputToken = 2)
-                                .toString()
-                        )
+                        conversacion
+                            .sendMessage(Message.user(prompt), maxOutputToken = 2)
+                            .toString()
+                            .trim()
                     }
                 }.getOrDefault("")
                 programarCierre()
@@ -313,17 +306,6 @@ class ModeloLocal(context: Context) {
         private const val MAX_TOKENS_SALIDA = 512
         private const val HILOS = 4
         private const val INACTIVIDAD_MS = 3L * 60 * 1000
-
-        private val BLOQUE_PENSAMIENTO = Regex(
-            """<(?:thought|channel\|[^>]+)>[\s\S]*?</(?:thought|channel)>""",
-            RegexOption.IGNORE_CASE
-        )
-        private val ETIQUETA_CANAL_SUELTA = Regex("""</?(?:thought|channel(?:\|[^>]+)?)>""", RegexOption.IGNORE_CASE)
-
-        fun limpiarRespuestaModelo(raw: String): String =
-            raw.replace(BLOQUE_PENSAMIENTO, " ")
-                .replace(ETIQUETA_CANAL_SUELTA, " ")
-                .trim()
 
         private val mutex = Mutex()
         private val ambito = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -368,15 +350,11 @@ fun construirInstruccionLocal(
     val partes = mutableListOf(INSTRUCCION_LOCAL)
     val reglas = instruccionesPersonalizadas.trim()
     if (reglas.isNotEmpty()) {
-        partes += "Instrucciones personalizadas del usuario (aplícalas en tus respuestas):
-$reglas"
+        partes += "Instrucciones personalizadas del usuario (aplícalas en tus respuestas):\n$reglas"
     }
     val ctx = contextoUsuario.trim()
     if (ctx.isNotEmpty()) {
-        partes += "Memoria y preferencias del usuario (úsalas de forma natural si son relevantes):
-$ctx"
+        partes += "Memoria y preferencias del usuario (úsalas de forma natural si son relevantes):\n$ctx"
     }
-    return partes.joinToString("
-
-")
+    return partes.joinToString("\n\n")
 }
