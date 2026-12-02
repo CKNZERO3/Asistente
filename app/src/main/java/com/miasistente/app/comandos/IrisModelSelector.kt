@@ -12,6 +12,12 @@ enum class CategoriaTarea {
     COMPLEJA
 }
 
+data class PeticionDocumento(
+    val titulo: String,
+    val formato: String,
+    val tema: String
+)
+
 object IrisModelSelector {
 
     // Modelos activos 2026 con mayor cuota gratuita y menor latencia:
@@ -42,7 +48,7 @@ object IrisModelSelector {
 
     private val tareasLigeras = Regex(
         """\b(resume|resumir|resumen|traduce|traducir|traduccion|corrige|corregir|correccion|extrae|extraer|clasifica|clasificar|reformula|reescribe|simplifica|simplificar|sinonimo|sinonimos|antonimo|antonimos|ortografia)\b|""" +
-        """\b(como se dice|en ingles|en espanol|en frances|en portugues|en italiano|en aleman)\b"""
+            """\b(como se dice|en ingles|en espanol|en frances|en portugues|en italiano|en aleman)\b"""
     )
 
     private const val MAX_CARACTERES_GENERACION = 500
@@ -53,7 +59,7 @@ object IrisModelSelector {
 
     private val escrituraCreativa = Regex(
         """^(?:escribe|escribeme|redacta|redactame|genera|generame|inventa|inventame|compon|componme|crea|creame|sugiere|sugiereme|cuentame|dame)\b.*""" +
-        """\b(poema|poesia|cuento|chiste|mensaje|correo|email|carta|frase|frases|slogan|saludo|idea|ideas|parrafo|cancion)\b"""
+            """\b(poema|poesia|cuento|chiste|mensaje|correo|email|carta|frase|frases|slogan|saludo|idea|ideas|parrafo|cancion)\b"""
     )
 
     fun seleccionar(pregunta: String): SeleccionModelo {
@@ -101,14 +107,39 @@ object IrisModelSelector {
 
     private val tiempoReal = Regex(
         """\b(noticia|noticias|ultima hora|ultimas noticias|titulares|actualidad|en este momento|actualmente|""" +
-        """resultado del partido|resultados del partido|resultados de|marcador|quien gano|quien va ganando|gano el|partido de|""" +
-        """partidos de|juego de los|liga|campeonato|mundial|copa america|champions|nba|nfl|mlb|formula 1|f1|torneo|""" +
-        """clasificacion|tabla de posiciones|precio del|precio de la|precios de|cotizacion|dolar hoy|tasa del dolar|""" +
-        """bitcoin|bolsa de valores|acciones de|estreno|estrenos|lanzamiento|elecciones|presidente actual|""" +
-        """quien es el actual|quien es la actual|cuantos anos tiene|que edad tiene|esta vivo|murio|fallecio|""" +
-        """se caso|novia de|novio de|esposa de|esposo de|ultimo descubrimiento|nuevo descubrimiento|descubrieron|""" +
-        """estudio reciente|ultima version|trafico|pronostico)\b"""
+            """resultado del partido|resultados del partido|resultados de|marcador|quien gano|quien va ganando|gano el|partido de|""" +
+            """partidos de|juego de los|liga|campeonato|mundial|copa america|champions|nba|nfl|mlb|formula 1|f1|torneo|""" +
+            """clasificacion|tabla de posiciones|precio del|precio de la|precios de|cotizacion|dolar hoy|tasa del dolar|""" +
+            """bitcoin|bolsa de valores|acciones de|estreno|estrenos|lanzamiento|elecciones|presidente actual|""" +
+            """quien es el actual|quien es la actual|cuantos anos tiene|que edad tiene|esta vivo|murio|fallecio|""" +
+            """se caso|novia de|novio de|esposa de|esposo de|ultimo descubrimiento|nuevo descubrimiento|descubrieron|""" +
+            """estudio reciente|ultima version|trafico|pronostico|busca en internet|buscar en internet|busca en la web|buscar en la web)\b"""
     )
+
+    private val peticionDocRegex = Regex(
+        """^(?:por favor\s+|puedes\s+|podrias\s+)?(?:crea|crear|creame|genera|generame|haz|hazme|exporta|exportar|prepara|preparame|redacta|redactame)\s+""" +
+            """(?:un\s+|una\s+|el\s+|la\s+)?(?:archivo\s+|documento\s+)?(pdf|txt|texto|md|markdown)\b""" +
+            """(?:\s+(?:llamado|titulado)\s+["«]?([^"»]+?)["»]?)?""" +
+            """(?:\s+(?:sobre|de|acerca de|con)\s+(.+))?$"""
+    )
+
+    /** Detecta si el usuario pide generar y exportar un documento descargable (.pdf, .txt, .md). */
+    fun detectarPeticionDocumento(pregunta: String): PeticionDocumento? {
+        val norm = normalizar(pregunta.trim()).trim(' ', '.', '!', '?', '¿', '¡')
+        val m = peticionDocRegex.find(norm) ?: return null
+        val fmtRaw = m.groupValues[1].trim()
+        val formato = when (fmtRaw) {
+            "txt", "texto" -> "txt"
+            "md", "markdown" -> "md"
+            else -> "pdf"
+        }
+        val tema = m.groupValues[3].trim().ifBlank { pregunta.trim() }
+        val titulo = m.groupValues[2].trim()
+            .ifBlank { tema.take(42).trim() }
+            .replaceFirstChar { it.uppercase() }
+            .ifBlank { "Documento_Iris" }
+        return PeticionDocumento(titulo = titulo, formato = formato, tema = tema)
+    }
 
     /** La pregunta necesita datos actuales de internet (noticias, deportes, precios, celebridades…). */
     fun requiereTiempoReal(pregunta: String): Boolean =
