@@ -242,17 +242,17 @@ enum class ModoEjecucionLocal(
     HIBRIDO(
         id = "hibrido",
         titulo = "Híbrido inteligente",
-        descripcion = "Tareas ligeras y memoria personal en local; consultas complejas en la nube."
+        descripcion = "Habilidades locales (0 RAM) + IA local en tareas ligeras/offline; nube en consultas complejas."
     ),
     PRIORIZAR_LOCAL(
         id = "priorizar_local",
         titulo = "Priorizar modelo local",
-        descripcion = "Usa el modelo .litertlm instalado siempre que no se requiera internet en tiempo real."
+        descripcion = "Usa el modelo .litertlm instalado siempre que lo elijas o no haya internet en tiempo real."
     ),
     SOLO_NUBE(
         id = "solo_nube",
-        titulo = "Priorizar nube (Recomendado en gama de entrada)",
-        descripcion = "Usa siempre la nube para IA y deja en el teléfono las acciones rápidas sin gastar RAM."
+        titulo = "Priorizar nube (respaldo local offline)",
+        descripcion = "Usa la nube con internet (ideal en gama de entrada) y activa la IA local si no hay red."
     );
 
     companion object {
@@ -260,7 +260,6 @@ enum class ModoEjecucionLocal(
             entries.firstOrNull { it.id == id } ?: HIBRIDO
     }
 }
-
 /** Preferencia de destino por defecto al guardar notas sin especificar lugar. */
 enum class DestinoNotasPredeterminado(
     val id: String,
