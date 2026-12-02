@@ -1,6 +1,7 @@
 package com.miasistente.app.comandos
 
 import android.Manifest
+import android.app.ActivityManager
 import android.app.NotificationManager
 import android.app.SearchManager
 import android.content.Context
@@ -13,16 +14,18 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
+import android.os.StatFs
 import android.provider.AlarmClock
 import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Settings
+import android.view.KeyEvent
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-/** Ejecuta intenciones locales del sistema, reloj, apps, navegación y música sin internet. */
+/** Ejecuta intenciones locales del sistema, reloj, apps, navegación, documentos y música sin internet. */
 class EjecutorLocal(context: Context) {
 
     companion object {
@@ -34,6 +37,7 @@ class EjecutorLocal(context: Context) {
 
     private val appContext = context.applicationContext
     private val pm: PackageManager = appContext.packageManager
+    private val generadorDocumentos = GeneradorDocumentosLocal(appContext)
 
     private class Candidata(val etiqueta: String, val intent: Intent, val puntaje: Int)
 
@@ -79,8 +83,33 @@ class EjecutorLocal(context: Context) {
         is Intencion.ConfigurarTemporizador -> configurarTemporizador(intencion.segundos, intencion.etiqueta)
         is Intencion.NavegarDestino -> navegarDestino(intencion.destino)
         is Intencion.LlamarContacto -> llamarContacto(intencion.objetivo)
+        is Intencion.GenerarDocumento -> generarDocumento(intencion.titulo, intencion.contenido, intencion.formato)
         is Intencion.ConsultaIA ->
             ResultadoComando(false, "Esta consulta necesita conexión con mi servicio de inteligencia.")
+    }
+
+    // --- Generación local de documentos (.pdf, .txt, .md) ---------------------------------
+
+    private suspend fun generarDocumento(
+        titulo: String,
+        contenido: String,
+        formato: String
+    ): ResultadoComando {
+        return generadorDocumentos.generar(titulo, contenido, formato).fold(
+            onSuccess = { adjunto ->
+                ResultadoComando(
+                    exito = true,
+                    mensaje = "Aquí tienes tu archivo ${adjunto.name}.",
+                    adjuntos = listOf(adjunto)
+                )
+            },
+            onFailure = { err ->
+                ResultadoComando(
+                    exito = false,
+                    mensaje = err.message ?: "No pude generar el documento."
+                )
+            }
+        )
     }
 
     // --- Control de Sistema (Linterna, Volumen, Brillo, Wi-Fi, Bluetooth, Batería) --------
@@ -89,8 +118,8 @@ class EjecutorLocal(context: Context) {
         "linterna" -> controlarLinterna(valor != "apagar" && valor != "off" && valor != "desactivar")
         "volumen" -> controlarVolumen(valor)
         "brillo" -> controlarBrillo(valor)
-        "wifi" -> abrirPanelConectividad(wifi = true)
-        "bluetooth" -> abrirPanelConectividad(wifi = false)
+        "wifi" -> abrirPanelConectividad(wifi = true, valor = valor)
+        "bluetooth" -> abrirPanelConectividad(wifi = false, valor = valor)
         "no_molestar" -> controlarNoMolestar(valor)
         "bateria" -> consultarBateria()
         "multimedia" -> controlarMultimedia(valor)
@@ -182,7 +211,7 @@ class EjecutorLocal(context: Context) {
         }
     }
 
-    private fun abrirPanelConectividad(wifi: Boolean): ResultadoComando {
+    private fun abrirPanelConectividad(wifi: Boolean, valor: String = "abrir"): ResultadoComando {
         val intent = if (wifi) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 Intent(Settings.Panel.ACTION_WIFI)
@@ -193,8 +222,13 @@ class EjecutorLocal(context: Context) {
             Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
         }
         val nombre = if (wifi) "Wi-Fi" else "Bluetooth"
+        val accionTexto = when (valor) {
+            "encender", "activar" -> " para activarlo"
+            "apagar", "desactivar" -> " para desactivarlo"
+            else -> ""
+        }
         return if (iniciar(intent)) {
-            ResultadoComando(true, "Abriendo el panel de $nombre.")
+            ResultadoComando(true, "Abriendo el panel de $nombre$accionTexto.")
         } else {
             ResultadoComando(false, "No pude abrir la configuración de $nombre.")
         }
@@ -228,15 +262,15 @@ class EjecutorLocal(context: Context) {
     private fun controlarMultimedia(valor: String): ResultadoComando = try {
         val am = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val keyCode = when (valor) {
-            "pausar" -> android.view.KeyEvent.KEYCODE_MEDIA_PAUSE
-            "reproducir" -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY
-            "siguiente" -> android.view.KeyEvent.KEYCODE_MEDIA_NEXT
-            "anterior" -> android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
-            "detener" -> android.view.KeyEvent.KEYCODE_MEDIA_STOP
-            else -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            "pausar" -> KeyEvent.KEYCODE_MEDIA_PAUSE
+            "reproducir" -> KeyEvent.KEYCODE_MEDIA_PLAY
+            "siguiente" -> KeyEvent.KEYCODE_MEDIA_NEXT
+            "anterior" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            "detener" -> KeyEvent.KEYCODE_MEDIA_STOP
+            else -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
         }
-        am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, keyCode))
-        am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, keyCode))
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
         val texto = when (valor) {
             "pausar" -> "Reproducción pausada."
             "reproducir" -> "Reproducción reanudada."
@@ -251,15 +285,15 @@ class EjecutorLocal(context: Context) {
     }
 
     private fun consultarRam(): ResultadoComando {
-        val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-        val info = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val info = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
         val libreMb = info.availMem / (1024L * 1024L)
         val totalMb = info.totalMem / (1024L * 1024L)
         return ResultadoComando(true, "Tienes $libreMb MB de RAM disponibles de $totalMb MB totales.")
     }
 
     private fun consultarAlmacenamiento(): ResultadoComando {
-        val stat = android.os.StatFs(appContext.filesDir.absolutePath)
+        val stat = StatFs(appContext.filesDir.absolutePath)
         val libreGb = stat.availableBytes / (1024.0 * 1024.0 * 1024.0)
         return ResultadoComando(true, String.format(Locale.US, "Quedan %.1f GB libres en el almacenamiento interno.", libreGb))
     }
@@ -404,8 +438,14 @@ class EjecutorLocal(context: Context) {
 
     private fun abrirAplicacion(nombre: String): ResultadoComando {
         if (nombre.isBlank()) return ResultadoComando(false, "¿Qué aplicación quieres abrir?")
-        val buscado = normalizar(nombre)
+        val trimNombre = nombre.trim()
+        if (trimNombre.contains('.') && !trimNombre.contains(' ')) {
+            pm.getLaunchIntentForPackage(trimNombre)?.let { intent ->
+                return lanzar(intent, "Abriendo $trimNombre")
+            }
+        }
 
+        val buscado = normalizar(trimNombre)
         if ("musicolet" in buscado) {
             val intent = pm.getLaunchIntentForPackage(PAQUETE_MUSICOLET)
                 ?: return ResultadoComando(false, "Musicolet no está instalado.")
