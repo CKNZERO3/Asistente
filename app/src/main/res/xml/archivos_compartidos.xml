@@ -3,4 +3,5 @@
 <paths>
     <files-path name="adjuntos" path="iris_attachments/" />
     <files-path name="medios" path="iris_media/" />
+    <files-path name="documentos" path="iris_documentos/" />
 </paths>
