@@ -39,6 +39,35 @@ data class EstadoDescargaModelo(
     val error: String? = null
 )
 
+    /** Genera una respuesta con el modelo local. Falla (sin lanzar) si no está instalado. */
+    suspend fun generar(
+        instruccionSistema: String,
+        pregunta: String,
+        maxTokensSalida: Int = MAX_TOKENS_SALIDA,
+        temperatura: Float = 0.4f
+    ): Result<String> =
+        withContext(Dispatchers.Default) {
+            if (!disponible()) {
+                return@withContext Result.failure(IllegalStateException("El modelo local no está instalado."))
+            }
+            mutex.withLock {
+                val resultado = runCatching {
+                    val motor = motorCargado ?: crearMotor().also { motorCargado = it }
+                    val configuracion = ConversationConfig(
+                        systemInstruction = Contents.of(instruccionSistema),
+                        samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = temperatura)
+                    )
+                    motor.createConversation(configuracion).use { conversacion ->
+                        val crudo = conversacion
+                            .sendMessage(Message.user(pregunta), maxOutputToken = maxTokensSalida)
+                            .toString()
+                        limpiarRespuestaModelo(crudo)
+                    }.also { if (it.isEmpty()) error("El modelo local no devolvió texto.") }
+                }
+                programarCierre()
+                resultado
+            }
+        }
 /**
  * IA que corre en el propio teléfono (LiteRT-LM, procesador). Se encarga de las tareas ligeras
  * para no gastar la cuota de Gemini y recibe contexto compacto de [MemoriaLocal] e instrucciones
@@ -306,6 +335,17 @@ class ModeloLocal(context: Context) {
         private const val MAX_TOKENS_SALIDA = 512
         private const val HILOS = 4
         private const val INACTIVIDAD_MS = 3L * 60 * 1000
+
+        private val BLOQUE_PENSAMIENTO = Regex(
+            """<(?:thought|channel\|[^>]+)>[\s\S]*?</(?:thought|channel)>""",
+            RegexOption.IGNORE_CASE
+        )
+        private val ETIQUETA_CANAL_SUELTA = Regex("""</?(?:thought|channel(?:\|[^>]+)?)>""", RegexOption.IGNORE_CASE)
+
+        fun limpiarRespuestaModelo(raw: String): String =
+            raw.replace(BLOQUE_PENSAMIENTO, " ")
+                .replace(ETIQUETA_CANAL_SUELTA, " ")
+                .trim()
 
         private val mutex = Mutex()
         private val ambito = CoroutineScope(SupervisorJob() + Dispatchers.Default)
