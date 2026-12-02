@@ -217,7 +217,7 @@ async function consultarGemini(request, env, modeloInicial) {
     }
   }
 
-  // Solo se permite Google Search. Las herramientas Android no se reenvían a Google.
+  // Solo se permite Google Search en el borde. Las herramientas locales Android se resuelven en el cliente.
   if (Array.isArray(cuerpo.tools)) {
     cuerpo.tools = cuerpo.tools.filter(
       (herramienta) =>
@@ -254,9 +254,13 @@ async function consultarGemini(request, env, modeloInicial) {
   const apiKey = secreto(env, "GEMINI_API_KEY");
   let gemini = await llamarGoogleGemini(modeloInicial, cuerpo, apiKey);
 
-  // Respaldo inmediato en el borde si el modelo ligero principal sufre 429/503
-  if ((gemini.status === 429 || gemini.status === 503) && modeloInicial === "gemini-3.5-flash-lite") {
-    gemini = await llamarGoogleGemini("gemini-3.1-flash-lite", cuerpo, apiKey);
+  // Respaldo inmediato en el borde si el modelo principal sufre 429/503
+  if (gemini.status === 429 || gemini.status === 503) {
+    if (modeloInicial === "gemini-3.5-flash-lite") {
+      gemini = await llamarGoogleGemini("gemini-3.1-flash-lite", cuerpo, apiKey);
+    } else if (modeloInicial === "gemini-3.8-flash") {
+      gemini = await llamarGoogleGemini("gemini-3.5-flash", cuerpo, apiKey);
+    }
   }
 
   const contenido = await gemini.text();
