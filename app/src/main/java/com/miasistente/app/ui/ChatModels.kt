@@ -47,8 +47,15 @@ class ChatViewModel : ViewModel() {
         addUser(text = "", attachments = listOf(attachment))
     }
 
-    fun addAssistant(text: String) {
-        messages.add(ChatMessage(id = nextId++, text = text, fromUser = false))
+    fun addAssistant(text: String, attachments: List<ChatAttachment> = emptyList()) {
+        messages.add(
+            ChatMessage(
+                id = nextId++,
+                text = text,
+                fromUser = false,
+                attachments = attachments
+            )
+        )
     }
 
     fun updateThinking(value: Boolean) {
