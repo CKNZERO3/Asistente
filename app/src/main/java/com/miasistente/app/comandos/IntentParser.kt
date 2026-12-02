@@ -16,7 +16,7 @@ sealed interface Intencion {
 
 data class ResultadoComando(val exito: Boolean, val mensaje: String)
 
-private val MARCAS = Regex("\\p{Mn}+")
+private val MARCAS = Regex("\p{Mn}+")
 
 /** Minúsculas y sin acentos ("Cámara" → "camara"). */
 internal fun normalizar(texto: String): String =
@@ -53,16 +53,22 @@ class IntentParser {
         val NO_MOLESTAR = Regex("""^(?:(activa|activar|enciende|encender|pon|poner|desactiva|desactivar|apaga|apagar|quita|quitar)\s+(?:el\s+modo\s+)?)?no molestar$""")
         val BATERIA = Regex("""^(?:cual es el |que |dime el )?(?:nivel|porcentaje)\s+de\s+bateria$|^cuanta bateria (?:tengo|queda|hay)$""")
 
+        val MULTIMEDIA = Regex(
+            """^(?:(pausa|pausar|deten|detener|para|parar|reanuda|reanudar|continua|continuar|siguiente|anterior|salta|saltar)\s+(?:la\s+)?(?:musica|cancion|pista|reproduccion)|(?:siguiente|anterior)\s+(?:cancion|pista)|pausa\s+la\s+musica|reanuda\s+la\s+musica)$"""
+        )
+        val MEMORIA_RAM = Regex("""^(?:cuanta\s+(?:memoria\s+)?ram\s+(?:tengo|queda|hay|libre)|estado\s+de\s+(?:la\s+)?ram)$""")
+        val ALMACENAMIENTO = Regex("""^(?:cuanto\s+(?:espacio|almacenamiento)\s+(?:tengo|queda|hay|libre)|espacio\s+disponible)$""")
+
         val NAVEGAR = Regex("""^(?:como llegar a|llevame a|navega(?:r)? (?:a|hasta)|ruta (?:a|hacia)|ir a)\s+(.+)$""")
         val LLAMAR = Regex("""^(?:llama|llamar|haz una llamada|marca)\s+(?:a|al)\s+(.+)$""")
 
         fun regla(patron: String, crear: (String) -> Intencion) = Regex(patron) to crear
 
         val REGLAS = listOf(
-            regla("""^(?:abre(?:me)?|abrir|ejecuta(?:me)?|ejecutar|lanza)\b\s*(?:(?:la|el)\s+)?(?:(?:aplicacion|app)\s+)?(?:de\s+)?(.+)$""") {
+            regla("""^(?:abre(?:me)?|abrir|ejecuta(?:me)?|ejecutar|lanza)\s*(?:(?:la|el)\s+)?(?:(?:aplicacion|app)\s+)?(?:de\s+)?(.+)$""") {
                 Intencion.AbrirAplicacion(it)
             },
-            regla("""^(?:(?:pon|poner)(?:me)?(?!\s+(?:una |un |el |la )?(?:alarma|temporizador|cronometro|recordatorio|volumen|brillo|linterna|luz|modo)\b)|reproduce(?:me)?|reproducir|escuchar)\b\s*(?:(?:(?:la |el )?(?:musica|cancion|tema)|algo)\b\s*)?(?:de\s+)?(.*?)(?:\s+(?:en|con|usando)\s+musicolet)?\s*$""") {
+            regla("""^(?:(?:pon|poner)(?:me)?(?!\s+(?:una |un |el |la )?(?:alarma|temporizador|cronometro|recordatorio|volumen|brillo|linterna|luz|modo))|reproduce(?:me)?|reproducir|escuchar)\s*(?:(?:(?:la |el )?(?:musica|cancion|tema)|algo)\s*)?(?:de\s+)?(.*?)(?:\s+(?:en|con|usando)\s+musicolet)?\s*$""") {
                 Intencion.ReproducirMusica(it)
             }
         )
@@ -144,6 +150,21 @@ class IntentParser {
             return Intencion.ControlSistema("bateria", "consultar")
         }
 
+        MULTIMEDIA.find(cuerpo)?.let { m ->
+            val v = m.groupValues[1]
+            val accionMedia = when {
+                v.startsWith("paus") || v.startsWith("deten") || v.startsWith("par") -> "pausar"
+                v.startsWith("reanud") || v.startsWith("contin") -> "reproducir"
+                cuerpo.contains("siguiente") || v.startsWith("salt") -> "siguiente"
+                cuerpo.contains("anterior") -> "anterior"
+                else -> "pausar"
+            }
+            return Intencion.ControlSistema("multimedia", accionMedia)
+        }
+
+        if (MEMORIA_RAM.matches(cuerpo)) return Intencion.ControlSistema("memoria_ram", "consultar")
+        if (ALMACENAMIENTO.matches(cuerpo)) return Intencion.ControlSistema("almacenamiento", "consultar")
+
         // 5. Navegación y llamadas
         NAVEGAR.find(cuerpo)?.let { m ->
             val rango = m.groups[1]?.range
@@ -179,8 +200,27 @@ class IntentParser {
         return Intencion.ConsultaIA(original)
     }
 
+    fun dividirOrdenesEncadenadas(texto: String): List<String> {
+        val limpio = texto.trim()
+        if (limpio.length !in 8..160) return listOf(limpio)
+        if (ExtractorNota.analizar(limpio) != null || ComandosMemoria.interpretar(limpio) != null) {
+            return listOf(limpio)
+        }
+        val segmentos = limpio
+            .split(Regex("""(?i)(?:\s*,\s*|\s+(?:y\s+tambien|y\s+luego|y\s+despues|luego|despues|y)\s+)"""))
+            .map { it.trim(' ', '.', ',', ';', '!', '?', '¿', '¡') }
+            .filter { it.isNotEmpty() }
+
+        if (segmentos.size !in 2..4) return listOf(limpio)
+        val habilidades = HabilidadesLocales()
+        val todasLocales = segmentos.all { seg ->
+            habilidades.responder(seg) != null || parsear(seg) !is Intencion.ConsultaIA
+        }
+        return if (todasLocales) segmentos else listOf(limpio)
+    }
+
     private fun parsearTemporizador(restoNorm: String, cuerpoOriginal: String): Intencion.ConfigurarTemporizador? {
-        val unidades = Regex("""(\d+)\s*(horas?|hrs?|h|minutos?|mins?|m|segundos?|segs?|s)\b""").findAll(restoNorm).toList()
+        val unidades = Regex("""(\d+)\s*(horas?|hrs?|h|minutos?|mins?|m|segundos?|segs?|s)""").findAll(restoNorm).toList()
         if (unidades.isEmpty()) return null
 
         var totalSegundos = 0
