@@ -12,6 +12,7 @@ import com.miasistente.app.data.ModoEjecucionLocal
 import com.miasistente.app.data.PerfilUsuario
 import com.miasistente.app.data.ProveedorIA
 import com.miasistente.app.memoria.MemoriaLocal
+import com.miasistente.app.ui.ChatAttachment
 import kotlinx.coroutines.CancellationException
 
 class ProcesadorComandos(context: Context) {
@@ -23,13 +24,15 @@ class ProcesadorComandos(context: Context) {
     private val clienteProveedores = ClienteProveedoresIA()
     private val habilidades = HabilidadesLocales()
     private val clima = ClimaOpenMeteo()
+    private val buscadorWeb = BuscadorWebLocal()
+    private val generadorDocs = GeneradorDocumentosLocal(appContext)
     private val modeloLocal = ModeloLocal(context)
     private val ajustes = Ajustes(appContext)
     private val perfil = PerfilUsuario(appContext)
     private val notas = GestorNotas(appContext)
     private val memoria = MemoriaLocal.get(appContext)
     private val inteligencia = InteligenciaConfig(appContext)
-    private val despachador = DespachadorUtilidades(parser, local, notas, memoria, clima)
+    private val despachador = DespachadorUtilidades(parser, local, notas, memoria, clima, buscadorWeb)
     private val hybridRouter = HybridIntentRouter(
         localEngine = object : HybridIntentRouter.LocalOneTokenEngine {
             override val isLoaded: Boolean
@@ -70,56 +73,106 @@ class ProcesadorComandos(context: Context) {
                 return notas.guardar(peticion)
             }
 
-            // Nivel 0: comandos deterministas instantáneos (0 ms, 0 tokens)
-            when (val intencion = parser.parsear(comando)) {
-                is Intencion.CrearNota -> notas.guardar(
-                    ExtractorNota.analizar(comando)
-                        ?: PeticionGuardar(ExtractorNota.limpiar(intencion.contenido), DestinoNota.SinEspecificar)
-                )
-                is Intencion.AbrirAplicacion -> local.ejecutar(intencion).also {
-                    if (it.exito) memoria.registrarHabito(CONTEXTO_APPS, normalizar(intencion.nombreApp))
+            // Nivel 0 multi-orden: si encadena varias acciones locales deterministas, las ejecuta en orden
+            val segmentos = parser.dividirOrdenesEncadenadas(comando)
+            if (segmentos.size > 1) {
+                val mensajes = mutableListOf<String>()
+                val adjuntos = mutableListOf<ChatAttachment>()
+                var algunoExito = false
+                for (seg in segmentos) {
+                    val resSeg = procesarOrdenSimple(seg)
+                    if (resSeg.exito) algunoExito = true
+                    if (resSeg.mensaje.isNotBlank()) mensajes.add(resSeg.mensaje)
+                    if (resSeg.adjuntos.isNotEmpty()) adjuntos.addAll(resSeg.adjuntos)
                 }
-                is Intencion.ConsultaIA -> {
-                    habilidades.responder(intencion.pregunta)?.let {
-                        return ResultadoComando(true, it)
-                    }
-                    habilidades.peticionClima(intencion.pregunta)?.let {
-                        return consultarClima(it)
-                    }
-
-                    // Nivel 1: enrutador de utilidades local (solo si menciona acciones del dispositivo)
-                    if (
-                        modeloLocal.disponible() &&
-                        inteligencia.modoEjecucionLocal != ModoEjecucionLocal.SOLO_NUBE &&
-                        patronAccionSistema.containsMatchIn(normalizar(comando))
-                    ) {
-                        val contexto = memoria.construirContextoUsuario(comando, perfil.nombre)
-                        val promptTools = RegistroUtilidades.generarPromptCompactoLocal(contexto)
-                        val salidaJson = modeloLocal.generar(promptTools, comando).getOrDefault("")
-                        val llamadas = RegistroUtilidades.parsearLlamadasLocales(salidaJson)
-                        val despacho = despachador.despachar(comando, llamadas)
-
-                        if (despacho.manejadoLocalmente && despacho.resultado != null) {
-                            return despacho.resultado.also { registrarSiRespuestaUtil(it) }
-                        }
-                        val consultaFinal = despacho.escalarANubePrompt ?: intencion.pregunta
-                        val esComplejaEscalada = hybridRouter.isComplexQuery(consultaFinal)
-                        return responderConsulta(consultaFinal, esComplejaEscalada)
-                            .also { registrarSiRespuestaUtil(it) }
-                    }
-
-                    val esCompleja = hybridRouter.isComplexQuery(intencion.pregunta)
-                    responderConsulta(intencion.pregunta, esCompleja).also {
-                        registrarSiRespuestaUtil(it)
-                    }
-                }
-                else -> local.ejecutar(intencion)
+                return ResultadoComando(
+                    exito = algunoExito,
+                    mensaje = mensajes.joinToString(" "),
+                    adjuntos = adjuntos
+                ).also { registrarSiRespuestaUtil(it) }
             }
+
+            procesarOrdenSimple(comando)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             ResultadoComando(false, "No pude completar esa acción.")
         }
+    }
+
+    private suspend fun procesarOrdenSimple(comando: String): ResultadoComando {
+        // Nivel 0: comandos deterministas instantáneos (0 ms, 0 tokens)
+        return when (val intencion = parser.parsear(comando)) {
+            is Intencion.CrearNota -> notas.guardar(
+                ExtractorNota.analizar(comando)
+                    ?: PeticionGuardar(ExtractorNota.limpiar(intencion.contenido), DestinoNota.SinEspecificar)
+            )
+            is Intencion.AbrirAplicacion -> local.ejecutar(intencion).also {
+                if (it.exito) memoria.registrarHabito(CONTEXTO_APPS, normalizar(intencion.nombreApp))
+            }
+            is Intencion.ConsultaIA -> {
+                habilidades.responder(intencion.pregunta)?.let {
+                    return ResultadoComando(true, it)
+                }
+                habilidades.peticionClima(intencion.pregunta)?.let {
+                    return consultarClima(it)
+                }
+                IrisModelSelector.detectarPeticionDocumento(intencion.pregunta)?.let { petDoc ->
+                    return generarDocumentoConIA(petDoc)
+                }
+
+                // Nivel 1: enrutador de utilidades local (solo si menciona acciones del dispositivo/herramientas)
+                if (
+                    modeloLocal.disponible() &&
+                    inteligencia.modoEjecucionLocal != ModoEjecucionLocal.SOLO_NUBE &&
+                    patronAccionSistema.containsMatchIn(normalizar(comando))
+                ) {
+                    val contexto = memoria.construirContextoUsuario(comando, perfil.nombre)
+                    val promptTools = RegistroUtilidades.generarPromptCompactoLocal(contexto)
+                    val salidaJson = modeloLocal.generar(promptTools, comando).getOrDefault("")
+                    val llamadas = RegistroUtilidades.parsearLlamadasLocales(salidaJson)
+                    val despacho = despachador.despachar(comando, llamadas)
+
+                    if (despacho.manejadoLocalmente && despacho.resultado != null) {
+                        return despacho.resultado.also { registrarSiRespuestaUtil(it) }
+                    }
+                    val consultaFinal = despacho.escalarANubePrompt ?: intencion.pregunta
+                    val esComplejaEscalada = hybridRouter.isComplexQuery(consultaFinal)
+                    return responderConsulta(consultaFinal, esComplejaEscalada)
+                        .also { registrarSiRespuestaUtil(it) }
+                }
+
+                val esCompleja = hybridRouter.isComplexQuery(intencion.pregunta)
+                responderConsulta(intencion.pregunta, esCompleja).also {
+                    registrarSiRespuestaUtil(it)
+                }
+            }
+            else -> local.ejecutar(intencion).also { registrarSiRespuestaUtil(it) }
+        }
+    }
+
+    private suspend fun generarDocumentoConIA(peticion: PeticionDocumento): ResultadoComando {
+        val promptRedaccion =
+            "Redacta únicamente el contenido limpio y bien estructurado para un documento titulado " +
+                "«${peticion.titulo}» sobre: ${peticion.tema}. " +
+                "No incluyas saludos ni comentarios previos o posteriores, solo el cuerpo del documento."
+
+        val resTexto = responderConsulta(promptRedaccion, esCompleja = true)
+        if (!resTexto.exito) return resTexto
+
+        val cuerpoLimpio = resTexto.mensaje.removePrefix(AVISO_SIN_NUBE).trim()
+        return generadorDocs.generar(peticion.titulo, cuerpoLimpio, peticion.formato).fold(
+            onSuccess = { adjunto ->
+                ResultadoComando(
+                    exito = true,
+                    mensaje = "Aquí tienes tu documento ${adjunto.name}.",
+                    adjuntos = listOf(adjunto)
+                ).also { registrarSiRespuestaUtil(it) }
+            },
+            onFailure = { err ->
+                ResultadoComando(false, err.message ?: "No pude generar el archivo ${peticion.formato}.")
+            }
+        )
     }
 
     suspend fun guardarAdjuntos(texto: String, adjuntos: List<AdjuntoNota>): ResultadoComando? {
@@ -259,6 +312,17 @@ class ProcesadorComandos(context: Context) {
                     "Tienes activo el modo «Solo Modelo Local», pero aún no has importado un archivo .litertlm."
                 )
             }
+            if (tiempoReal && Conectividad.hayInternet(appContext)) {
+                val web = buscadorWeb.buscar(pregunta)
+                if (web.items.isNotEmpty()) {
+                    val promptConWeb =
+                        "Pregunta del usuario: $pregunta\n\nResultados web actuales verificados:\n${web.comoContextoParaIa()}\n\nResponde en español usando estos datos:"
+                    return modeloLocal.generar(systemPromptLocal(pregunta), promptConWeb).fold(
+                        onSuccess = { ResultadoComando(true, it) },
+                        onFailure = { ResultadoComando(true, web.comoRespuestaFormateada()) }
+                    )
+                }
+            }
             return modeloLocal.generar(systemPromptLocal(pregunta), pregunta).fold(
                 onSuccess = { ResultadoComando(true, it) },
                 onFailure = { ResultadoComando(false, "El modelo local no pudo generar una respuesta.") }
@@ -285,12 +349,21 @@ class ProcesadorComandos(context: Context) {
             modeloLocal.generar(systemPromptLocal(pregunta), pregunta)
                 .onSuccess { return ResultadoComando(true, it) }
         }
-        return consultarIris(
+
+        val resultadoNube = consultarIris(
             pregunta = pregunta,
             modelo = modeloObjetivo,
             intentarLocalSiFalla = !usarLocalPrimero && !tiempoReal,
             esCompleja = complejoFinal
         )
+
+        if (!resultadoNube.exito && tiempoReal && Conectividad.hayInternet(appContext)) {
+            val webRespaldo = buscadorWeb.buscar(pregunta)
+            if (webRespaldo.items.isNotEmpty()) {
+                return ResultadoComando(true, webRespaldo.comoRespuestaFormateada())
+            }
+        }
+        return resultadoNube
     }
 
     suspend fun resumirArchivo(
@@ -457,7 +530,7 @@ class ProcesadorComandos(context: Context) {
         const val AVISO_SIN_NUBE =
             "No pude consultar a la nube; esta respuesta viene de mi modelo local y puede tener errores.\n\n"
         val patronAccionSistema = Regex(
-            """\b(brillo|volumen|wifi|bluetooth|linterna|no molestar|bateria|alarma|temporizador|cronometro|llama|llamar|navegar|como llegar)\b"""
+            """\b(brillo|volumen|wifi|bluetooth|linterna|no molestar|bateria|alarma|temporizador|cronometro|llama|llamar|navegar|como llegar|pdf|documento|archivo|busca en internet|busca en la web)\b"""
         )
     }
 }
