@@ -1,6 +1,7 @@
 package com.miasistente.app.comandos
 
 import com.miasistente.app.memoria.MemoriaLocal
+import com.miasistente.app.ui.ChatAttachment
 
 data class ResultadoDespachoHibrido(
     val manejadoLocalmente: Boolean,
@@ -11,14 +12,16 @@ data class ResultadoDespachoHibrido(
 
 /**
  * Ejecuta en cadena las utilidades seleccionadas por el enrutador local
- * conectándose directamente con [EjecutorLocal], [GestorNotas], [MemoriaLocal] y [ClimaOpenMeteo].
+ * conectándose directamente con [EjecutorLocal], [GestorNotas], [MemoriaLocal],
+ * [ClimaOpenMeteo] y [BuscadorWebLocal].
  */
 class DespachadorUtilidades(
     private val parser: IntentParser,
     private val local: EjecutorLocal,
     private val notas: GestorNotas,
     private val memoria: MemoriaLocal,
-    private val clima: ClimaOpenMeteo
+    private val clima: ClimaOpenMeteo,
+    private val buscadorWeb: BuscadorWebLocal = BuscadorWebLocal()
 ) {
 
     suspend fun despachar(
@@ -50,6 +53,7 @@ class DespachadorUtilidades(
         }
 
         val confirmaciones = mutableListOf<String>()
+        val adjuntosGenerados = mutableListOf<ChatAttachment>()
         var huboExito = false
 
         for (llamada in llamadas) {
@@ -57,6 +61,7 @@ class DespachadorUtilidades(
             if (res != null) {
                 if (res.exito) huboExito = true
                 if (res.mensaje.isNotBlank()) confirmaciones.add(res.mensaje.trim())
+                if (res.adjuntos.isNotEmpty()) adjuntosGenerados.addAll(res.adjuntos)
             } else if (llamada.tool == RegistroUtilidades.TOOL_WEB) {
                 val q = llamada.args["query"].orEmpty().ifBlank { comandoOriginal }
                 return ResultadoDespachoHibrido(
@@ -67,10 +72,14 @@ class DespachadorUtilidades(
             }
         }
 
-        return if (confirmaciones.isNotEmpty()) {
+        return if (confirmaciones.isNotEmpty() || adjuntosGenerados.isNotEmpty()) {
             ResultadoDespachoHibrido(
                 manejadoLocalmente = true,
-                resultado = ResultadoComando(huboExito, confirmaciones.joinToString(" "))
+                resultado = ResultadoComando(
+                    exito = huboExito,
+                    mensaje = confirmaciones.joinToString(" "),
+                    adjuntos = adjuntosGenerados
+                )
             )
         } else {
             ResultadoDespachoHibrido(manejadoLocalmente = false)
@@ -169,7 +178,23 @@ class DespachadorUtilidades(
                 val datos = runCatching { clima.consultar(ciudad) }.getOrNull()
                 if (datos != null) ResultadoComando(true, ClimaTexto.resumen(datos)) else null
             } else {
+                val busqueda = runCatching { buscadorWeb.buscar(q) }.getOrNull()
+                if (busqueda != null && busqueda.items.isNotEmpty()) {
+                    ResultadoComando(true, busqueda.comoRespuestaFormateada())
+                } else {
+                    null
+                }
+            }
+        }
+
+        RegistroUtilidades.TOOL_DOCUMENTO -> {
+            val titulo = llamada.args["titulo"].orEmpty().ifBlank { "Documento_Iris" }
+            val contenido = llamada.args["contenido"].orEmpty().trim()
+            val formato = llamada.args["formato"].orEmpty().ifBlank { "pdf" }
+            if (contenido.isBlank()) {
                 null
+            } else {
+                local.ejecutar(Intencion.GenerarDocumento(titulo, contenido, formato))
             }
         }
 
