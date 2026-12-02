@@ -62,17 +62,22 @@ class HabilidadesLocales(private val reloj: Clock = Clock.systemDefaultZone()) {
             .replace(CORTESIA_INICIAL, "")
             .trim()
 
-    /** Hora, fecha o cálculo. Devuelve null si la frase no es de esta clase. */
+    /** Hora, fecha, cálculo o utilidad local (0 ms, sin red). Devuelve null si requiere IA. */
     fun responder(texto: String): String? {
         val t = limpiar(texto)
         if (t.isEmpty()) return null
-        return hora(t) ?: fecha(t) ?: calculo(t)
+        return hora(t)
+            ?: fecha(t)
+            ?: calculo(t)
+            ?: conversionUnidades(t)
+            ?: calculoFechas(t)
+            ?: utilidadRapida(t)
     }
 
     /** Detecta preguntas de clima (de hoy). "mañana" se deja pasar a Gemini. */
     fun peticionClima(texto: String): PeticionClima? {
         val t = limpiar(texto)
-        if (t.isEmpty() || Regex("""\bmanana\b""").containsMatchIn(t)) return null
+        if (t.isEmpty() || Regex("""manana""").containsMatchIn(t)) return null
 
         val ciudad = CLIMA_CON_CIUDAD.find(t)?.groupValues?.get(1)
             ?: LLUVIA.find(t)?.groupValues?.get(1)
@@ -129,10 +134,10 @@ class HabilidadesLocales(private val reloj: Clock = Clock.systemDefaultZone()) {
                 e = e.replace(r, " $simbolo ")
             }
         }
-        palabra("""\b(?:multiplicado por|por)\b""", "*")
-        palabra("""\b(?:dividido entre|dividido por|entre)\b""", "/")
-        palabra("""\bmas\b""", "+")
-        palabra("""\bmenos\b""", "-")
+        palabra("""(?:multiplicado por|por)""", "*")
+        palabra("""(?:dividido entre|dividido por|entre)""", "/")
+        palabra("""mas""", "+")
+        palabra("""menos""", "-")
         e = e.replace(Regex("""(?<=\d)\s*x\s*(?=\d)"""), " * ")
         e = e.replace(MILES) { it.value.replace(".", "") }
         e = e.replace(Regex("""(?<=\d),(?=\d)"""), ".").trim()
@@ -147,6 +152,153 @@ class HabilidadesLocales(private val reloj: Clock = Clock.systemDefaultZone()) {
         } catch (_: ArithmeticException) {
             "No se puede dividir entre cero."
         }
+    }
+
+    // --- Conversiones físicas y digitales (offline) --------------------------------------
+
+    private fun conversionUnidades(t: String): String? {
+        val m = Regex(
+            """^(?:cuantos?\s+|convierte\s+|convertir\s+|pasa\s+|pasar\s+)?""" +
+                """(-?\d+(?:[.,]\d+)?)\s*(?:grados\s+)?""" +
+                """(celsius|centigrados|c|fahrenheit|f|km|kilometros|millas|mi|metros|m|pies|ft|cm|centimetros|pulgadas|in|kg|kilos|kilogramos|libras|lb|gramos|g|onzas|oz|litros|l|galones|gal|gb|gigabytes|mb|megabytes|tb|terabytes)""" +
+                """\s+(?:a|en)\s+(?:grados\s+)?""" +
+                """(celsius|centigrados|c|fahrenheit|f|km|kilometros|millas|mi|metros|m|pies|ft|cm|centimetros|pulgadas|in|kg|kilos|kilogramos|libras|lb|gramos|g|onzas|oz|litros|l|galones|gal|gb|gigabytes|mb|megabytes|tb|terabytes)$"""
+        ).matchEntire(t) ?: return null
+
+        val valor = m.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
+        val origen = normalizarUnidad(m.groupValues[2])
+        val destino = normalizarUnidad(m.groupValues[3])
+        if (origen == destino) return null
+
+        val convertido: Double? = when (origen to destino) {
+            "c" to "f" -> (valor * 9.0 / 5.0) + 32.0
+            "f" to "c" -> (valor - 32.0) * 5.0 / 9.0
+            "km" to "mi" -> valor * 0.621371
+            "mi" to "km" -> valor * 1.609344
+            "m" to "ft" -> valor * 3.28084
+            "ft" to "m" -> valor * 0.3048
+            "cm" to "in" -> valor / 2.54
+            "in" to "cm" -> valor * 2.54
+            "kg" to "lb" -> valor * 2.204623
+            "lb" to "kg" -> valor * 0.453592
+            "g" to "oz" -> valor * 0.035274
+            "oz" to "g" -> valor * 28.349523
+            "l" to "gal" -> valor * 0.264172
+            "gal" to "l" -> valor * 3.785412
+            "gb" to "mb" -> valor * 1024.0
+            "mb" to "gb" -> valor / 1024.0
+            "tb" to "gb" -> valor * 1024.0
+            "gb" to "tb" -> valor / 1024.0
+            else -> null
+        }
+        val res = convertido ?: return null
+        return "${formatear(valor)} ${etiquetaUnidad(origen)} equivalen a ${formatear(res)} ${etiquetaUnidad(destino)}."
+    }
+
+    private fun normalizarUnidad(u: String): String = when (u) {
+        "celsius", "centigrados", "c" -> "c"
+        "fahrenheit", "f" -> "f"
+        "km", "kilometros" -> "km"
+        "millas", "mi" -> "mi"
+        "metros", "m" -> "m"
+        "pies", "ft" -> "ft"
+        "cm", "centimetros" -> "cm"
+        "pulgadas", "in" -> "in"
+        "kg", "kilos", "kilogramos" -> "kg"
+        "libras", "lb" -> "lb"
+        "gramos", "g" -> "g"
+        "onzas", "oz" -> "oz"
+        "litros", "l" -> "l"
+        "galones", "gal" -> "gal"
+        "gb", "gigabytes" -> "gb"
+        "mb", "megabytes" -> "mb"
+        "tb", "terabytes" -> "tb"
+        else -> u
+    }
+
+    private fun etiquetaUnidad(u: String): String = when (u) {
+        "c" -> "°C"
+        "f" -> "°F"
+        "km" -> "km"
+        "mi" -> "millas"
+        "m" -> "m"
+        "ft" -> "pies"
+        "cm" -> "cm"
+        "in" -> "pulgadas"
+        "kg" -> "kg"
+        "lb" -> "libras"
+        "g" -> "g"
+        "oz" -> "onzas"
+        "l" -> "litros"
+        "gal" -> "galones"
+        "gb" -> "GB"
+        "mb" -> "MB"
+        "tb" -> "TB"
+        else -> u
+    }
+
+    // --- Cálculo de fechas y horas relativas ---------------------------------------------
+
+    private fun calculoFechas(t: String): String? {
+        val ahora = ZonedDateTime.now(reloj)
+        val hoy = ahora.toLocalDate()
+
+        Regex("""^que hora (?:es|sera) en (\d{1,3})\s*(horas?|hrs?|h|minutos?|mins?|m)$""").matchEntire(t)?.let { m ->
+            val n = m.groupValues[1].toLongOrNull() ?: return null
+            val futuro = if (m.groupValues[2].startsWith("h")) ahora.plusHours(n) else ahora.plusMinutes(n)
+            val h24 = futuro.hour
+            val h12 = if (h24 % 12 == 0) 12 else h24 % 12
+            val min = futuro.minute.toString().padStart(2, '0')
+            val periodo = when {
+                h24 < 6 -> "de la madrugada"
+                h24 < 12 -> "de la mañana"
+                h24 < 19 -> "de la tarde"
+                else -> "de la noche"
+            }
+            return "Serán las $h12:$min $periodo."
+        }
+
+        Regex("""^cuantos dias faltan para (?:la |el )?(navidad|ano nuevo)$""").matchEntire(t)?.let { m ->
+            val objetivo = if (m.groupValues[1] == "navidad") {
+                val nav = hoy.withMonth(12).withDayOfMonth(25)
+                if (nav.isBefore(hoy)) nav.plusYears(1) else nav
+            } else {
+                hoy.plusYears(1).withMonth(1).withDayOfMonth(1)
+            }
+            val dias = java.time.temporal.ChronoUnit.DAYS.between(hoy, objetivo)
+            val nombre = if (m.groupValues[1] == "navidad") "Navidad" else "Año Nuevo"
+            return if (dias == 0L) "¡Hoy es $nombre!" else "Faltan $dias días para $nombre."
+        }
+
+        return null
+    }
+
+    // --- Utilidades rápidas offline -------------------------------------------------------
+
+    private fun utilidadRapida(t: String): String? {
+        val rng = java.security.SecureRandom()
+        if (Regex("""^(?:lanza|tira|echa)\s+(?:una\s+)?moneda$|^cara o (?:sello|cruz)$""").matches(t)) {
+            return if (rng.nextBoolean()) "Salió cara." else "Salió sello."
+        }
+        if (Regex("""^(?:lanza|tira)\s+(?:un\s+)?dado$""").matches(t)) {
+            return "Salió el ${rng.nextInt(6) + 1}."
+        }
+        Regex("""^(?:elige|dame|genera)\s+(?:un\s+)?numero(?:\s+aleatorio)?\s+entre\s+(\d+)\s+y\s+(\d+)$""").matchEntire(t)?.let { m ->
+            val a = m.groupValues[1].toIntOrNull() ?: return null
+            val b = m.groupValues[2].toIntOrNull() ?: return null
+            val min = minOf(a, b)
+            val max = maxOf(a, b)
+            if (max - min > 1_000_000) return null
+            return "El número elegido es ${rng.nextInt(max - min + 1) + min}."
+        }
+        if (Regex("""^(?:genera|crea|dame)\s+(?:una\s+)?contrasena(?:\s+segura)?$""").matches(t)) {
+            val chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789@#\$%&*!"
+            val pass = buildString(14) {
+                repeat(14) { append(chars[rng.nextInt(chars.length)]) }
+            }
+            return "Contraseña generada localmente: $pass"
+        }
+        return null
     }
 
     private fun formatear(valor: Double): String {
