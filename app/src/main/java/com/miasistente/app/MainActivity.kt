@@ -39,6 +39,7 @@ import com.miasistente.app.comandos.PoliticaArchivos
 import com.miasistente.app.comandos.ProcesadorComandos
 import com.miasistente.app.comandos.ResultadoComando
 import com.miasistente.app.dominio.AssistantState
+import com.miasistente.app.memoria.ImportadorMemoria
 import com.miasistente.app.service.AsistenteService
 import com.miasistente.app.service.VozAsistente
 import com.miasistente.app.ui.AsistenteTema
@@ -63,8 +64,6 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import com.miasistente.app.memoria.ImportadorMemoria
-
 
 class MainActivity : ComponentActivity() {
 
@@ -332,8 +331,8 @@ class MainActivity : ComponentActivity() {
             }
             if (saved.fromUser) {
                 chat.addUser(saved.text, adjuntos)
-            } else if (saved.text.isNotBlank()) {
-                chat.addAssistant(saved.text)
+            } else if (saved.text.isNotBlank() || adjuntos.isNotEmpty()) {
+                chat.addAssistant(saved.text, adjuntos)
             }
         }
         chat.updateThinking(thinkingConversations[conv.id] == true)
@@ -423,6 +422,9 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        thinkingConversations[targetConvId] = true
+        chat.updateThinking(true)
+
         lifecycleScope.launch {
             AsistenteService.updateAssistantState(AssistantState.THINKING)
             try {
@@ -497,14 +499,26 @@ class MainActivity : ComponentActivity() {
                 )
 
                 val respuestaFinal = resultado.mensaje.ifBlank { "Listo." }
+                val adjuntosRespuesta = resultado.adjuntos.map {
+                    SavedChatAttachment(
+                        uri = it.uri,
+                        name = it.name,
+                        mime = it.mime,
+                        sizeBytes = it.sizeBytes
+                    )
+                }
 
                 guardarMensajeEnHistorial(
                     convId = targetConvId,
-                    nuevoMensaje = SavedChatMessage(text = respuestaFinal, fromUser = false)
+                    nuevoMensaje = SavedChatMessage(
+                        text = respuestaFinal,
+                        fromUser = false,
+                        attachments = adjuntosRespuesta
+                    )
                 )
 
                 if (targetConvId == activeConversationId) {
-                    chat.addAssistant(respuestaFinal)
+                    chat.addAssistant(respuestaFinal, resultado.adjuntos)
                     if (resultado.exito && isAppInForeground) {
                         reproducirVoz(respuestaFinal)
                     }
@@ -630,6 +644,7 @@ class MainActivity : ComponentActivity() {
             )
         }
     }
+
     private fun importarArchivoMemoria(uri: Uri) {
         lifecycleScope.launch {
             val resultado = ImportadorMemoria(applicationContext).importarDesdeUri(uri)
