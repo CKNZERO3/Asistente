@@ -77,7 +77,7 @@ class HabilidadesLocales(private val reloj: Clock = Clock.systemDefaultZone()) {
     /** Detecta preguntas de clima (de hoy). "mañana" se deja pasar a Gemini. */
     fun peticionClima(texto: String): PeticionClima? {
         val t = limpiar(texto)
-        if (t.isEmpty() || Regex("""manana""").containsMatchIn(t)) return null
+        if (t.isEmpty() || Regex("""\bmanana\b""").containsMatchIn(t)) return null
 
         val ciudad = CLIMA_CON_CIUDAD.find(t)?.groupValues?.get(1)
             ?: LLUVIA.find(t)?.groupValues?.get(1)
@@ -134,10 +134,10 @@ class HabilidadesLocales(private val reloj: Clock = Clock.systemDefaultZone()) {
                 e = e.replace(r, " $simbolo ")
             }
         }
-        palabra("""(?:multiplicado por|por)""", "*")
-        palabra("""(?:dividido entre|dividido por|entre)""", "/")
-        palabra("""mas""", "+")
-        palabra("""menos""", "-")
+        palabra("""\b(?:multiplicado por|por)\b""", "*")
+        palabra("""\b(?:dividido entre|dividido por|entre)\b""", "/")
+        palabra("""\bmas\b""", "+")
+        palabra("""\bmenos\b""", "-")
         e = e.replace(Regex("""(?<=\d)\s*x\s*(?=\d)"""), " * ")
         e = e.replace(MILES) { it.value.replace(".", "") }
         e = e.replace(Regex("""(?<=\d),(?=\d)"""), ".").trim()
