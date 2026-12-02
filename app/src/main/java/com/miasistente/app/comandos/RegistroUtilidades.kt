@@ -24,7 +24,7 @@ data class LlamadaUtilidad(
 
 /**
  * Catálogo central de utilidades (Tool-Calling híbrido) de Iris.
- * - Nivel 1 (Local): Prompt JSON ultracompacto (< 260 tokens) para Gemma 3 int4.
+ * - Nivel 1 (Local): Prompt JSON ultracompacto (< 280 tokens) para Gemma 3 / Gemma 4 int4.
  * - Nivel 2 (Nube): Esquema estándar functionDeclarations para Gemini API.
  */
 object RegistroUtilidades {
@@ -35,6 +35,7 @@ object RegistroUtilidades {
     const val TOOL_APPS = "apps_navegacion"
     const val TOOL_MEMORIA = "memoria_usuario"
     const val TOOL_WEB = "consulta_web"
+    const val TOOL_DOCUMENTO = "generar_documento"
     const val TOOL_DELEGAR_NUBE = "delegar_nube"
     const val TOOL_RESPONDER = "responder_directo"
 
@@ -83,9 +84,18 @@ object RegistroUtilidades {
         ),
         UtilidadIris(
             nombre = TOOL_WEB,
-            descripcion = "Consulta clima actual o información en tiempo real de internet.",
+            descripcion = "Consulta clima actual o busca información en tiempo real en internet.",
             parametros = listOf(
                 ParametroUtilidad("query", "STRING", "Consulta de búsqueda o ciudad para el clima")
+            )
+        ),
+        UtilidadIris(
+            nombre = TOOL_DOCUMENTO,
+            descripcion = "Genera un documento descargable (.pdf, .txt o .md) con el título y contenido solicitado.",
+            parametros = listOf(
+                ParametroUtilidad("titulo", "STRING", "Título breve del archivo"),
+                ParametroUtilidad("contenido", "STRING", "Texto completo del documento"),
+                ParametroUtilidad("formato", "STRING", "Formato del archivo", requerido = false, enumValores = listOf("pdf", "txt", "md"))
             )
         ),
         UtilidadIris(
@@ -99,7 +109,7 @@ object RegistroUtilidades {
     )
 
     /**
-     * Prompt compacto para que el modelo local (Gemma 3 1B/4B) decida herramientas en JSON
+     * Prompt compacto para que el modelo local decida herramientas en JSON
      * sin gastar tokens innecesarios.
      */
     fun generarPromptCompactoLocal(contextoUsuario: String = ""): String {
@@ -131,10 +141,14 @@ Formato estricto de salida (sin markdown ni texto extra):
 
     /**
      * Parsea de forma resiliente la respuesta del LLM local.
-     * Tolera bloques ```json ... ```, objetos sueltos {...} o arreglos [...].
+     * Tolera trazas de pensamiento (<|channel>thought...<channel|>), bloques ```json ... ```,
+     * objetos sueltos {...} o arreglos [...].
      */
     fun parsearLlamadasLocales(respuestaCruda: String): List<LlamadaUtilidad> {
-        val limpia = respuestaCruda
+        val sinTrazas = respuestaCruda
+            .replace(Regex("""<\|channel>thought[\s\S]*?<channel\|>""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""<thought>[\s\S]*?</thought>""", RegexOption.IGNORE_CASE), "")
+        val limpia = sinTrazas
             .replace("```json", "", ignoreCase = true)
             .replace("```", "")
             .trim()
@@ -190,7 +204,6 @@ Formato estricto de salida (sin markdown ni texto extra):
     fun generarFunctionDeclarationsGemini(): JSONArray {
         val declaraciones = JSONArray()
         for (utilidad in catalogo) {
-            // delegar_nube no hace falta cuando ya estamos en Gemini nube
             if (utilidad.nombre == TOOL_DELEGAR_NUBE) continue
 
             val properties = JSONObject()
