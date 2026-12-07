@@ -23,7 +23,11 @@ sealed interface Intencion {
     data class ConsultaIA(val pregunta: String) : Intencion
 }
 
-data class ResultadoComando(val exito: Boolean, val mensaje: String)
+data class ResultadoComando(
+    val exito: Boolean,
+    val mensaje: String,
+    val adjuntos: List<com.miasistente.app.ui.ChatAttachment> = emptyList()
+)
 
 private val MARCAS = Regex("\\p{Mn}+")
 
@@ -35,7 +39,7 @@ internal fun normalizar(texto: String): String =
  * Convierte una frase simple en una [Intencion] determinista (Nivel 0, 0 ms / 0 tokens).
  * Incluye guardia anti-secuestro: si detecta órdenes múltiples, conectores secuenciales
  * o pronombres enclíticos ambiguos ("apágala"), devuelve `null` en [parsearNivel0OrNull]
- * para delegar la frase completa al enrutador Gemma 4 E2B-it (Nivel 1).
+ * para delegar la frase completa al enrutador local/nube (Nivel 1).
  */
 class IntentParser {
 
@@ -128,7 +132,7 @@ class IntentParser {
         val cuerpo = limpiar(norm.substring(k)).replace(COLA, "").trim()
         val cuerpoOriginal = limpiar(base.substring(k)).replace(COLA, "").trim()
 
-        // Guardia anti-secuestro: delegar frases compuestas o con pronombres ambiguos a Gemma 4 E2B-it
+        // Guardia anti-secuestro: delegar frases compuestas o con pronombres ambiguos al enrutador
         if (esOrdenCompuestaOAmbigua(cuerpo)) {
             return null
         }
@@ -285,8 +289,35 @@ class IntentParser {
         parsearNivel0OrNull(texto) ?: Intencion.ConsultaIA(texto.trim())
 
     /**
+     * Divide órdenes encadenadas simples cuando todas las partes son acciones locales
+     * deterministas sin pronombres ambiguos ni conectores secuenciales complejos.
+     */
+    fun dividirOrdenesEncadenadas(texto: String): List<String> {
+        val limpio = texto.trim()
+        if (limpio.length !in 8..160) return listOf(limpio)
+        val norm = normalizar(limpio)
+        if (PRONOMBRES_ENCLITICOS.containsMatchIn(norm) || CONECTORES_SECUENCIALES.containsMatchIn(norm)) {
+            return listOf(limpio)
+        }
+        if (ExtractorNota.analizar(limpio) != null || ComandosMemoria.interpretar(limpio) != null) {
+            return listOf(limpio)
+        }
+        val segmentos = limpio
+            .split(Regex("""(?i)(?:\s*,\s*|\s+y\s+)"""))
+            .map { it.trim(' ', '.', ',', ';', '!', '?', '¿', '¡') }
+            .filter { it.isNotEmpty() }
+
+        if (segmentos.size !in 2..4) return listOf(limpio)
+        val habilidades = HabilidadesLocales()
+        val todasLocales = segmentos.all { seg ->
+            habilidades.responder(seg) != null || parsearNivel0OrNull(seg) != null
+        }
+        return if (todasLocales) segmentos else listOf(limpio)
+    }
+
+    /**
      * Detecta si la instrucción contiene múltiples órdenes encadenadas, conectores secuenciales
-     * o pronombres enclíticos ("apágala") que requieren contexto conversacional y Gemma 4 E2B-it.
+     * o pronombres enclíticos ("apágala") que requieren contexto conversacional y enrutamiento IA.
      */
     internal fun esOrdenCompuestaOAmbigua(cuerpoNorm: String): Boolean {
         if (PRONOMBRES_ENCLITICOS.containsMatchIn(cuerpoNorm)) return true
