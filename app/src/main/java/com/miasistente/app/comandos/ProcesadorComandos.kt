@@ -45,6 +45,7 @@ class ProcesadorComandos(context: Context) {
 
     fun limpiarHistorialChat() {
         gemini.limpiarHistorial()
+        HistorialTurnosRouter.limpiar()
     }
 
     suspend fun procesar(
@@ -70,7 +71,9 @@ class ProcesadorComandos(context: Context) {
             }
 
             ExtractorNota.analizar(comando)?.let { peticion ->
-                return notas.guardar(peticion)
+                return notas.guardar(peticion).also {
+                    if (it.exito) HistorialTurnosRouter.registrarTurno(comando, it.mensaje)
+                }
             }
 
             // Nivel 0 multi-orden: si encadena varias acciones locales deterministas, las ejecuta en orden
@@ -106,9 +109,14 @@ class ProcesadorComandos(context: Context) {
             is Intencion.CrearNota -> notas.guardar(
                 ExtractorNota.analizar(comando)
                     ?: PeticionGuardar(ExtractorNota.limpiar(intencion.contenido), DestinoNota.SinEspecificar)
-            )
+            ).also {
+                if (it.exito) HistorialTurnosRouter.registrarTurno(comando, it.mensaje)
+            }
             is Intencion.AbrirAplicacion -> local.ejecutar(intencion).also {
-                if (it.exito) memoria.registrarHabito(CONTEXTO_APPS, normalizar(intencion.nombreApp))
+                if (it.exito) {
+                    memoria.registrarHabito(CONTEXTO_APPS, normalizar(intencion.nombreApp))
+                    HistorialTurnosRouter.registrarTurno(comando, it.mensaje)
+                }
             }
             is Intencion.ConsultaIA -> {
                 habilidades.responder(intencion.pregunta)?.let {
@@ -121,14 +129,17 @@ class ProcesadorComandos(context: Context) {
                     return generarDocumentoConIA(petDoc)
                 }
 
-                // Nivel 1: enrutador de utilidades local (solo si menciona acciones del dispositivo/herramientas)
+                // Nivel 1: enrutador de utilidades local con historial de turnos
                 if (
                     modeloLocal.disponible() &&
                     inteligencia.modoEjecucionLocal != ModoEjecucionLocal.SOLO_NUBE &&
                     patronAccionSistema.containsMatchIn(normalizar(comando))
                 ) {
                     val contexto = memoria.construirContextoUsuario(comando, perfil.nombre)
-                    val promptTools = RegistroUtilidades.generarPromptCompactoLocal(contexto)
+                    val promptTools = RegistroUtilidades.generarPromptCompactoLocal(
+                        contextoUsuario = contexto,
+                        historialTurnos = HistorialTurnosRouter.obtenerRecientes()
+                    )
                     val salidaJson = modeloLocal.generar(promptTools, comando).getOrDefault("")
                     val llamadas = RegistroUtilidades.parsearLlamadasLocales(salidaJson)
                     val despacho = despachador.despachar(comando, llamadas)
@@ -147,7 +158,10 @@ class ProcesadorComandos(context: Context) {
                     registrarSiRespuestaUtil(it)
                 }
             }
-            else -> local.ejecutar(intencion).also { registrarSiRespuestaUtil(it) }
+            else -> local.ejecutar(intencion).also {
+                if (it.exito) HistorialTurnosRouter.registrarTurno(comando, it.mensaje)
+                registrarSiRespuestaUtil(it)
+            }
         }
     }
 
@@ -530,7 +544,7 @@ class ProcesadorComandos(context: Context) {
         const val AVISO_SIN_NUBE =
             "No pude consultar a la nube; esta respuesta viene de mi modelo local y puede tener errores.\n\n"
         val patronAccionSistema = Regex(
-            """\b(brillo|volumen|wifi|bluetooth|linterna|no molestar|bateria|alarma|temporizador|cronometro|llama|llamar|navegar|como llegar|pdf|documento|archivo|busca en internet|busca en la web)\b"""
+            """\b(brillo|volumen|wifi|bluetooth|linterna|no molestar|bateria|alarma|temporizador|cronometro|llama|llamar|navegar|como llegar|pdf|documento|archivo|busca en internet|busca en la web|cierra|cerrar|forzar|envia|enviar|manda|mandar|redacta|redactar|escribe|escribir|whatsapp|telegram|gmail|correo|instagram|facebook|apaga|apagar|enciende|encender|cancela|cancelar|deten|detener|pausa|pausar|reanuda|reanudar|apagala|apagalo|cierrala|cierralo|enciendela|enciendelo|detenla|detenlo|cancelala|cancelalo|enviala|envialo)\b"""
         )
     }
 }
