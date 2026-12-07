@@ -1,0 +1,20 @@
+{
+  "version": "1.1.0",
+  "date": "2026-12-07",
+  "title": "Nueva actualización de Iris Web",
+  "mandatory": true,
+  "changes": [
+    {
+      "type": "nuevo",
+      "text": "Detección automática de nuevas versiones con notas de lanzamiento."
+    },
+    {
+      "type": "mejora",
+      "text": "Mayor velocidad de respuesta y fluidez en el chat."
+    },
+    {
+      "type": "fix",
+      "text": "Ajustes visuales en pantallas móviles y modo oscuro."
+    }
+  ]
+}
