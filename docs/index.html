@@ -8,6 +8,10 @@
   <meta name="author" content="Cristian Nava" />
   <meta name="theme-color" content="#080C21" id="meta-theme-color" />
 
+  <!-- Favicon SVG Oficial de Iris (Autocontenido en Data URI) + Apple Touch Icon -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 554 554' fill='none'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='66.48' y1='498.6' x2='487.52' y2='44.32' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%23FF696C'/%3E%3Cstop offset='16%25' stop-color='%23FFAD62'/%3E%3Cstop offset='30%25' stop-color='%23F8E983'/%3E%3Cstop offset='45%25' stop-color='%2384E9A5'/%3E%3Cstop offset='60%25' stop-color='%2376E7EE'/%3E%3Cstop offset='76%25' stop-color='%237B9EFF'/%3E%3Cstop offset='90%25' stop-color='%23BE8DFA'/%3E%3Cstop offset='100%25' stop-color='%23EEA0E3'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='554' height='554' rx='135' fill='%23080C21'/%3E%3Cpath d='M160 516 C181 477 180 423 165 365 C151 352 143 334 137 317 C124 292 127 265 140 243 C119 247 101 239 92 229 L84 220 Q81 217 85 213 L94 201 C90 191 89 180 92 166 C94 150 104 140 120 134 L108 106 Q106 102 111 105 L151 127 L172 86 Q174 82 178 86 C205 106 218 142 225 176 C229 202 246 222 275 236 C341 254 388 276 414 349 C434 358 440 326 430 286 C416 244 381 200 370 157 C351 93 387 43 448 27 C410 56 398 104 406 139 C413 174 446 222 463 266 C491 350 457 456 390 522 C406 460 374 416 332 392 C299 372 263 376 237 395 C211 415 195 481 160 516 Z' stroke='url(%23g)' stroke-width='26' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M113 181 Q121 174 129 175' stroke='url(%23g)' stroke-width='26' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="apple-touch-icon" id="apple-touch-icon" href="" />
+
   <!-- Open Graph / Social SEO -->
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Iris — Asistente Virtual Inteligente Híbrido para Android" />
@@ -1265,7 +1269,7 @@
   </footer>
 
   <!-- ========================================================================
-       7. JAVASCRIPT ES6+: TEMAS, MOCKUP INTERACTIVO Y GITHUB RELEASES API
+       7. JAVASCRIPT ES6+: TEMAS, MOCKUP INTERACTIVO, GITHUB API Y FAVICON PNG
        ======================================================================== -->
   <script>
     (() => {
@@ -1501,6 +1505,26 @@
       }
 
       loadLatestRelease();
+
+      /* ----------------------------------------------------------------------
+         E. GENERADOR AUTOMÁTICO DE APPLE-TOUCH-ICON EN ALTA RESOLUCIÓN
+         ---------------------------------------------------------------------- */
+      (() => {
+        const svgFavicon = document.querySelector('link[rel="icon"]')?.href;
+        const appleIcon = document.getElementById('apple-touch-icon');
+        if (!svgFavicon || !appleIcon) return;
+
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          canvas.width = 180;
+          canvas.height = 180;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, 180, 180);
+          appleIcon.href = canvas.toDataURL('image/png');
+        };
+        img.src = svgFavicon;
+      })();
     })();
   </script>
 </body>
