@@ -1,27 +1,52 @@
 package com.miasistente.app.comandos
 
 import com.miasistente.app.memoria.MemoriaLocal
-import com.miasistente.app.ui.ChatAttachment
+import java.util.ArrayDeque
 
 data class ResultadoDespachoHibrido(
     val manejadoLocalmente: Boolean,
     val resultado: ResultadoComando? = null,
     val escalarANubePrompt: String? = null,
-    val capacidadNube: String? = null
+    val capacidadNube: String? = null,
+    val requiereAclaracion: Boolean = false
 )
 
 /**
- * Ejecuta en cadena las utilidades seleccionadas por el enrutador local
- * conectándose directamente con [EjecutorLocal], [GestorNotas], [MemoriaLocal],
- * [ClimaOpenMeteo] y [BuscadorWebLocal].
+ * Memoria conversacional corta (últimos 2–3 turnos) para que el enrutador local
+ * Gemma 4 E2B-it resuelva referencias implícitas como "apágala", "ciérrala" o "detenlo".
+ */
+object HistorialTurnosRouter {
+    private const val MAX_TURNOS = 3
+    private val turnos = ArrayDeque<String>(MAX_TURNOS)
+
+    @Synchronized
+    fun registrarTurno(comandoUsuario: String, accionEjecutada: String) {
+        val entrada = "Usuario: «${comandoUsuario.trim()}» -> Iris: ${accionEjecutada.trim()}"
+        if (turnos.size >= MAX_TURNOS) {
+            turnos.removeFirst()
+        }
+        turnos.addLast(entrada)
+    }
+
+    @Synchronized
+    fun obtenerRecientes(): List<String> = turnos.toList()
+
+    @Synchronized
+    fun limpiar() {
+        turnos.clear()
+    }
+}
+
+/**
+ * Ejecuta en cadena las utilidades seleccionadas por el enrutador local (Gemma 4 E2B-it)
+ * conectándose con [EjecutorLocal], [GestorNotas], [MemoriaLocal] y [ClimaOpenMeteo].
  */
 class DespachadorUtilidades(
     private val parser: IntentParser,
     private val local: EjecutorLocal,
     private val notas: GestorNotas,
     private val memoria: MemoriaLocal,
-    private val clima: ClimaOpenMeteo,
-    private val buscadorWeb: BuscadorWebLocal = BuscadorWebLocal()
+    private val clima: ClimaOpenMeteo
 ) {
 
     suspend fun despachar(
@@ -32,9 +57,23 @@ class DespachadorUtilidades(
             return ResultadoDespachoHibrido(manejadoLocalmente = false)
         }
 
+        // Desambiguación explícita solicitada por el modelo local
+        llamadas.firstOrNull { it.tool == RegistroUtilidades.TOOL_PREGUNTAR_USUARIO }?.let { duda ->
+            val pregunta = duda.args["pregunta"].orEmpty().trim()
+                .ifBlank { "¿A qué dispositivo o acción específica te refieres?" }
+            HistorialTurnosRouter.registrarTurno(comandoOriginal, "Pregunta aclaratoria: $pregunta")
+            return ResultadoDespachoHibrido(
+                manejadoLocalmente = true,
+                requiereAclaracion = true,
+                resultado = ResultadoComando(true, pregunta)
+            )
+        }
+
+        // Respuesta directa de charla sin herramientas
         if (llamadas.size == 1 && llamadas.first().tool == RegistroUtilidades.TOOL_RESPONDER) {
             val texto = llamadas.first().args["texto"].orEmpty().trim()
             return if (texto.isNotEmpty()) {
+                HistorialTurnosRouter.registrarTurno(comandoOriginal, texto)
                 ResultadoDespachoHibrido(
                     manejadoLocalmente = true,
                     resultado = ResultadoComando(true, texto)
@@ -44,6 +83,7 @@ class DespachadorUtilidades(
             }
         }
 
+        // Escalado a Gemini API en la nube (multimedia o análisis complejo)
         llamadas.firstOrNull { it.tool == RegistroUtilidades.TOOL_DELEGAR_NUBE }?.let { nube ->
             return ResultadoDespachoHibrido(
                 manejadoLocalmente = false,
@@ -53,7 +93,6 @@ class DespachadorUtilidades(
         }
 
         val confirmaciones = mutableListOf<String>()
-        val adjuntosGenerados = mutableListOf<ChatAttachment>()
         var huboExito = false
 
         for (llamada in llamadas) {
@@ -61,7 +100,6 @@ class DespachadorUtilidades(
             if (res != null) {
                 if (res.exito) huboExito = true
                 if (res.mensaje.isNotBlank()) confirmaciones.add(res.mensaje.trim())
-                if (res.adjuntos.isNotEmpty()) adjuntosGenerados.addAll(res.adjuntos)
             } else if (llamada.tool == RegistroUtilidades.TOOL_WEB) {
                 val q = llamada.args["query"].orEmpty().ifBlank { comandoOriginal }
                 return ResultadoDespachoHibrido(
@@ -72,14 +110,12 @@ class DespachadorUtilidades(
             }
         }
 
-        return if (confirmaciones.isNotEmpty() || adjuntosGenerados.isNotEmpty()) {
+        return if (confirmaciones.isNotEmpty()) {
+            val resumenFinal = confirmaciones.joinToString(" ")
+            HistorialTurnosRouter.registrarTurno(comandoOriginal, resumenFinal)
             ResultadoDespachoHibrido(
                 manejadoLocalmente = true,
-                resultado = ResultadoComando(
-                    exito = huboExito,
-                    mensaje = confirmaciones.joinToString(" "),
-                    adjuntos = adjuntosGenerados
-                )
+                resultado = ResultadoComando(huboExito, resumenFinal)
             )
         } else {
             ResultadoDespachoHibrido(manejadoLocalmente = false)
@@ -104,10 +140,13 @@ class DespachadorUtilidades(
 
         RegistroUtilidades.TOOL_ALARMA -> {
             val tipo = llamada.args["tipo"].orEmpty().lowercase().trim()
+            val accion = llamada.args["accion"].orEmpty().lowercase().trim()
             val valor = llamada.args["valor"].orEmpty().trim()
             val etiqueta = llamada.args["etiqueta"].orEmpty().trim()
 
-            if (tipo == "temporizador") {
+            if (accion in setOf("cancelar", "detener", "apagar", "desactivar", "eliminar")) {
+                local.ejecutar(Intencion.CancelarAlarmaTemporizador(tipo, etiqueta))
+            } else if (tipo == "temporizador") {
                 val segundos = parsearSegundosDesdeValor(valor)
                 local.ejecutar(Intencion.ConfigurarTemporizador(segundos, etiqueta))
             } else {
@@ -117,7 +156,7 @@ class DespachadorUtilidades(
         }
 
         RegistroUtilidades.TOOL_NOTAS -> {
-            val accion = llamada.args["accion"].orEmpty().lowercase()
+            val accion = llamada.args["accion"].orEmpty().lowercase().trim()
             val contenido = ExtractorNota.limpiar(llamada.args["contenido"].orEmpty())
             val destinoRaw = llamada.args["destino"].orEmpty().trim()
             if (accion == "buscar") {
@@ -143,19 +182,38 @@ class DespachadorUtilidades(
             val accion = llamada.args["accion"].orEmpty().lowercase().trim()
             val objetivo = llamada.args["objetivo"].orEmpty().trim()
             val intencion = when (accion) {
+                "cerrar_app" -> Intencion.CerrarAplicacion(objetivo, forzar = false)
+                "forzar_cierre" -> Intencion.CerrarAplicacion(objetivo, forzar = true)
                 "navegar" -> Intencion.NavegarDestino(objetivo)
                 "llamar" -> Intencion.LlamarContacto(objetivo)
                 else -> Intencion.AbrirAplicacion(objetivo)
             }
             local.ejecutar(intencion).also {
-                if (it.exito && intencion is Intencion.AbrirAplicacion) {
+                if (it.exito && intencion is Intencion.AbrirAplicacion && objetivo.isNotEmpty()) {
                     memoria.registrarHabito("apps", objetivo.lowercase())
                 }
             }
         }
 
+        RegistroUtilidades.TOOL_REDACTAR_EXTERNO -> {
+            val app = llamada.args["app"].orEmpty().trim()
+            val destinatario = llamada.args["destinatario"].orEmpty().trim()
+            val asunto = llamada.args["asunto"].orEmpty().trim()
+            val texto = llamada.args["texto"].orEmpty().trim()
+            val enviar = llamada.args["enviar"].equals("true", ignoreCase = true)
+            local.ejecutar(
+                Intencion.RedactarExterno(
+                    app = app,
+                    destinatario = destinatario,
+                    asunto = asunto,
+                    texto = texto,
+                    enviar = enviar
+                )
+            )
+        }
+
         RegistroUtilidades.TOOL_MEMORIA -> {
-            val accion = llamada.args["accion"].orEmpty().lowercase()
+            val accion = llamada.args["accion"].orEmpty().lowercase().trim()
             val dato = llamada.args["dato"].orEmpty().trim()
             if (accion == "recordar" && dato.isNotEmpty()) {
                 memoria.recordar(dato)
@@ -178,23 +236,7 @@ class DespachadorUtilidades(
                 val datos = runCatching { clima.consultar(ciudad) }.getOrNull()
                 if (datos != null) ResultadoComando(true, ClimaTexto.resumen(datos)) else null
             } else {
-                val busqueda = runCatching { buscadorWeb.buscar(q) }.getOrNull()
-                if (busqueda != null && busqueda.items.isNotEmpty()) {
-                    ResultadoComando(true, busqueda.comoRespuestaFormateada())
-                } else {
-                    null
-                }
-            }
-        }
-
-        RegistroUtilidades.TOOL_DOCUMENTO -> {
-            val titulo = llamada.args["titulo"].orEmpty().ifBlank { "Documento_Iris" }
-            val contenido = llamada.args["contenido"].orEmpty().trim()
-            val formato = llamada.args["formato"].orEmpty().ifBlank { "pdf" }
-            if (contenido.isBlank()) {
                 null
-            } else {
-                local.ejecutar(Intencion.GenerarDocumento(titulo, contenido, formato))
             }
         }
 
