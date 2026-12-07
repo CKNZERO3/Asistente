@@ -5,5 +5,4 @@
     <files-path name="adjuntos" path="iris_attachments/" />
     <files-path name="medios" path="iris_media/" />
     <files-path name="documentos" path="iris_documentos/" />
-    <?xml version="1.0" encoding="utf-8"?>
 </paths>
