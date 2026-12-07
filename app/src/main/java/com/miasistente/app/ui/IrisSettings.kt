@@ -62,12 +62,16 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
+import com.miasistente.app.BuildConfig
+import com.miasistente.app.actualizaciones.ActualizadorIris
+import com.miasistente.app.actualizaciones.InfoActualizacion
 import com.miasistente.app.comandos.ModeloLocal
 import com.miasistente.app.data.HardwareDispositivo
 import com.miasistente.app.data.InteligenciaConfig
@@ -192,6 +196,10 @@ private fun MainSettingsContent(
     onNavigate: (String) -> Unit
 ) {
     val p = LocalIrisPalette.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var buscandoActualizacion by remember { mutableStateOf(false) }
+    var actualizacionEncontrada by remember { mutableStateOf<InfoActualizacion?>(null) }
 
     Column(
         modifier = Modifier
@@ -289,7 +297,172 @@ private fun MainSettingsContent(
                     Icons.Outlined.UploadFile
                 ) { onAction("import_model") }
             }
+
+            SettingsSection("Acerca de Iris")
+            SettingsCard {
+                SettingsItem(
+                    title = if (buscandoActualizacion) "Buscando actualizaciones…" else "Buscar actualizaciones",
+                    subtitle = "Versión instalada: v${BuildConfig.VERSION_NAME}",
+                    icon = Icons.Outlined.SystemUpdate
+                ) {
+                    if (!buscandoActualizacion) {
+                        buscandoActualizacion = true
+                        scope.launch {
+                            val info = ActualizadorIris.buscarActualizacion(context)
+                            buscandoActualizacion = false
+                            if (info != null) {
+                                actualizacionEncontrada = info
+                            } else {
+                                Toast.makeText(
+                                    context,
+                                    "Ya tienes la última versión de Iris (v${BuildConfig.VERSION_NAME})",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(24.dp))
+
+            Text(
+                text = "© 2026 Iris · Cristian Nava.\nTodos los derechos reservados.",
+                color = p.muted,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            )
+
             Spacer(Modifier.height(32.dp))
+        }
+    }
+
+    actualizacionEncontrada?.let { info ->
+        DialogoActualizacionManual(
+            info = info,
+            onDismiss = { actualizacionEncontrada = null }
+        )
+    }
+}
+
+@Composable
+private fun DialogoActualizacionManual(
+    info: InfoActualizacion,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var descargando by remember { mutableStateOf(false) }
+    var progreso by remember { mutableFloatStateOf(0f) }
+    var mensajeError by remember { mutableStateOf<String?>(null) }
+
+    Dialog(onDismissRequest = { if (!descargando) onDismiss() }) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 8.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp)
+            ) {
+                Text(
+                    text = "✨ Nueva versión v${info.version}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Actualización disponible",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "Lo que incluye esta versión:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 200.dp)
+                ) {
+                    Text(
+                        text = info.notas,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier
+                            .padding(12.dp)
+                            .verticalScroll(rememberScrollState())
+                    )
+                }
+
+                if (descargando) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    LinearProgressIndicator(
+                        progress = { progreso },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Descargando actualización... ${(progreso * 100).toInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.align(Alignment.End)
+                    )
+                }
+
+                mensajeError?.let { error ->
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (!descargando) {
+                        TextButton(onClick = onDismiss) {
+                            Text("Más tarde")
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Button(
+                        enabled = !descargando,
+                        onClick = {
+                            descargando = true
+                            mensajeError = null
+                            scope.launch {
+                                ActualizadorIris.descargarEInstalar(
+                                    context = context,
+                                    urlApk = info.urlApk,
+                                    onProgreso = { progreso = it },
+                                    onError = {
+                                        descargando = false
+                                        mensajeError = it
+                                    }
+                                )
+                            }
+                        }
+                    ) {
+                        Text(if (descargando) "Descargando..." else "Actualizar ahora")
+                    }
+                }
+            }
         }
     }
 }
