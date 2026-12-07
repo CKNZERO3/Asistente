@@ -24,7 +24,8 @@ data class LlamadaUtilidad(
 
 /**
  * Catálogo central de utilidades (Tool-Calling híbrido) de Iris.
- * - Nivel 1 (Local): Prompt JSON ultracompacto (< 280 tokens) para Gemma 3 / Gemma 4 int4.
+ * - Nivel 1 (Local): Prompt JSON compacto optimizado para Gemma 4 E2B-it / Gemma 3 int4
+ *   con historial corto de turnos y herramienta de desambiguación activa.
  * - Nivel 2 (Nube): Esquema estándar functionDeclarations para Gemini API.
  */
 object RegistroUtilidades {
@@ -35,25 +36,62 @@ object RegistroUtilidades {
     const val TOOL_APPS = "apps_navegacion"
     const val TOOL_MEMORIA = "memoria_usuario"
     const val TOOL_WEB = "consulta_web"
-    const val TOOL_DOCUMENTO = "generar_documento"
+    const val TOOL_REDACTAR_EXTERNO = "redactar_externo"
+    const val TOOL_PREGUNTAR_USUARIO = "preguntar_usuario"
     const val TOOL_DELEGAR_NUBE = "delegar_nube"
     const val TOOL_RESPONDER = "responder_directo"
+
+    /** Parámetros de decodificación determinista exclusivos para el enrutador JSON local. */
+    const val ROUTER_TEMPERATURE = 0.05f
+    const val ROUTER_TOP_K = 5
 
     val catalogo: List<UtilidadIris> = listOf(
         UtilidadIris(
             nombre = TOOL_SISTEMA,
-            descripcion = "Controla ajustes o consulta estado del teléfono (brillo, volumen, wifi, bluetooth, linterna, no_molestar, bateria, hora).",
+            descripcion = "Controla ajustes, multimedia o consulta estado del teléfono (linterna, wifi, bluetooth, no_molestar, brillo, volumen, multimedia, bateria, hora).",
             parametros = listOf(
-                ParametroUtilidad("accion", "STRING", "Ajuste a controlar o consultar", enumValores = listOf("brillo", "volumen", "wifi", "bluetooth", "linterna", "no_molestar", "bateria", "hora")),
-                ParametroUtilidad("valor", "STRING", "Valor deseado: encender, apagar, subir, bajar, porcentaje (0-100) o consultar", requerido = false)
+                ParametroUtilidad(
+                    "accion",
+                    "STRING",
+                    "Ajuste o subsistema a controlar",
+                    enumValores = listOf(
+                        "linterna",
+                        "wifi",
+                        "bluetooth",
+                        "no_molestar",
+                        "brillo",
+                        "volumen",
+                        "multimedia",
+                        "bateria",
+                        "hora"
+                    )
+                ),
+                ParametroUtilidad(
+                    "valor",
+                    "STRING",
+                    "Operación simétrica: encender, apagar, activar, desactivar, iniciar, detener, pausar, subir, bajar, silenciar, porcentaje (0-100) o consultar",
+                    requerido = false
+                )
             )
         ),
         UtilidadIris(
             nombre = TOOL_ALARMA,
-            descripcion = "Configura una alarma a una hora específica o un temporizador por minutos.",
+            descripcion = "Configura o cancela/detiene una alarma o un temporizador.",
             parametros = listOf(
                 ParametroUtilidad("tipo", "STRING", "Tipo de aviso", enumValores = listOf("alarma", "temporizador")),
-                ParametroUtilidad("valor", "STRING", "Hora en formato HH:mm para alarma, o cantidad de minutos para temporizador"),
+                ParametroUtilidad(
+                    "accion",
+                    "STRING",
+                    "Acción iniciadora o finalizadora",
+                    requerido = false,
+                    enumValores = listOf("configurar", "cancelar")
+                ),
+                ParametroUtilidad(
+                    "valor",
+                    "STRING",
+                    "Hora HH:mm para alarma o minutos para temporizador (opcional si accion=cancelar)",
+                    requerido = false
+                ),
                 ParametroUtilidad("etiqueta", "STRING", "Nombre o motivo opcional", requerido = false)
             )
         ),
@@ -68,10 +106,41 @@ object RegistroUtilidades {
         ),
         UtilidadIris(
             nombre = TOOL_APPS,
-            descripcion = "Abre una aplicación instalada, inicia navegación GPS o realiza una llamada.",
+            descripcion = "Abre o cierra aplicaciones instaladas, inicia navegación GPS o realiza llamadas.",
             parametros = listOf(
-                ParametroUtilidad("accion", "STRING", "Tipo de acción", enumValores = listOf("abrir_app", "navegar", "llamar")),
-                ParametroUtilidad("objetivo", "STRING", "Nombre de la app, dirección/lugar o nombre del contacto")
+                ParametroUtilidad(
+                    "accion",
+                    "STRING",
+                    "Tipo de acción sobre app, ruta o llamada",
+                    enumValores = listOf("abrir_app", "cerrar_app", "forzar_cierre", "navegar", "llamar")
+                ),
+                ParametroUtilidad("objetivo", "STRING", "Nombre de la app, dirección/lugar o contacto")
+            )
+        ),
+        UtilidadIris(
+            nombre = TOOL_REDACTAR_EXTERNO,
+            descripcion = "Redacta, prellena o envía mensajes, correos o búsquedas en apps externas (WhatsApp, Telegram, Instagram, Facebook, VK, Gmail, Outlook, Chrome) o inyecta texto en la pantalla activa.",
+            parametros = listOf(
+                ParametroUtilidad(
+                    "app",
+                    "STRING",
+                    "App destino (ej. WhatsApp, Telegram, Instagram, Facebook, VK, Gmail, Outlook, Chrome o 'pantalla' para el campo activo)"
+                ),
+                ParametroUtilidad(
+                    "destinatario",
+                    "STRING",
+                    "Contacto, número telefónico, correo electrónico o URL destino",
+                    requerido = false
+                ),
+                ParametroUtilidad("asunto", "STRING", "Asunto del correo electrónico si aplica", requerido = false),
+                ParametroUtilidad("texto", "STRING", "Contenido limpio a escribir, enviar o buscar"),
+                ParametroUtilidad(
+                    "enviar",
+                    "STRING",
+                    "true si pide enviar/publicar inmediatamente en pantalla, false si solo debe redactar/prellenar",
+                    requerido = false,
+                    enumValores = listOf("true", "false")
+                )
             )
         ),
         UtilidadIris(
@@ -84,18 +153,16 @@ object RegistroUtilidades {
         ),
         UtilidadIris(
             nombre = TOOL_WEB,
-            descripcion = "Consulta clima actual o busca información en tiempo real en internet.",
+            descripcion = "Consulta clima actual o información en tiempo real de internet.",
             parametros = listOf(
                 ParametroUtilidad("query", "STRING", "Consulta de búsqueda o ciudad para el clima")
             )
         ),
         UtilidadIris(
-            nombre = TOOL_DOCUMENTO,
-            descripcion = "Genera un documento descargable (.pdf, .txt o .md) con el título y contenido solicitado.",
+            nombre = TOOL_PREGUNTAR_USUARIO,
+            descripcion = "Pide aclaración breve al usuario cuando exista ambigüedad real entre varias órdenes, pronombres sin antecedente claro o falte un dato obligatorio.",
             parametros = listOf(
-                ParametroUtilidad("titulo", "STRING", "Título breve del archivo"),
-                ParametroUtilidad("contenido", "STRING", "Texto completo del documento"),
-                ParametroUtilidad("formato", "STRING", "Formato del archivo", requerido = false, enumValores = listOf("pdf", "txt", "md"))
+                ParametroUtilidad("pregunta", "STRING", "Pregunta clara y directa para resolver la ambigüedad")
             )
         ),
         UtilidadIris(
@@ -109,10 +176,13 @@ object RegistroUtilidades {
     )
 
     /**
-     * Prompt compacto para que el modelo local decida herramientas en JSON
-     * sin gastar tokens innecesarios.
+     * Prompt compacto para que Gemma 4 E2B-it / Gemma 3 decida herramientas en JSON
+     * con soporte de órdenes encadenadas, historial corto de 2-3 turnos y desambiguación.
      */
-    fun generarPromptCompactoLocal(contextoUsuario: String = ""): String {
+    fun generarPromptCompactoLocal(
+        contextoUsuario: String = "",
+        historialTurnos: List<String> = emptyList()
+    ): String {
         val listaTools = catalogo.joinToString("\n") { tool ->
             val params = tool.parametros.joinToString(",") { p ->
                 if (p.enumValores.isNotEmpty()) "${p.nombre}:(${p.enumValores.joinToString("|")})"
@@ -121,6 +191,14 @@ object RegistroUtilidades {
             "- ${tool.nombre}{$params}: ${tool.descripcion}"
         }
 
+        val bloqueHistorial = historialTurnos
+            .takeLast(3)
+            .filter { it.isNotBlank() }
+            .takeIf { it.isNotEmpty() }
+            ?.joinToString("\n") { "  * $it" }
+            ?.let { "\nHistorial reciente (úsalos para resolver pronombres como 'apágala', 'ciérrala' o 'envíalo'):\n$it\n" }
+            .orEmpty()
+
         val bloqueContexto = contextoUsuario.trim()
             .takeIf { it.isNotEmpty() }
             ?.let { "\nContexto usuario:\n$it\n" }
@@ -128,27 +206,33 @@ object RegistroUtilidades {
 
         return """
 Eres el enrutador de utilidades de Iris. Analiza la orden del usuario y responde ÚNICAMENTE con un arreglo JSON válido de llamadas.
-Si el usuario encadena varias órdenes, incluye varias llamadas en orden.
-Si es solo charla general y no requiere herramienta, responde: [{"tool":"$TOOL_RESPONDER","args":{"texto":"tu respuesta breve en español"}}]
+Reglas obligatorias:
+1. Si el usuario encadena varias órdenes en una sola frase, devuelve TODAS las llamadas en orden dentro del arreglo JSON.
+2. Si usa un pronombre ("apágala", "ciérrala", "detenlo"), resuélvelo con el historial reciente; si no hay antecedente claro o hay ambigüedad real, usa "$TOOL_PREGUNTAR_USUARIO" en lugar de adivinar parámetros vacíos.
+3. Si es solo charla general sin acciones ni herramientas, responde: [{"tool":"$TOOL_RESPONDER","args":{"texto":"tu respuesta breve en español"}}]
 
 Herramientas disponibles:
 $listaTools
-$bloqueContexto
-Formato estricto de salida (sin markdown ni texto extra):
+$bloqueHistorial$bloqueContexto
+Formato estricto de salida (sin razonamiento, sin markdown ni texto extra):
 [{"tool":"nombre_tool","args":{"param":"valor"}}]
         """.trimIndent()
     }
 
     /**
-     * Parsea de forma resiliente la respuesta del LLM local.
-     * Tolera trazas de pensamiento (<|channel>thought...<channel|>), bloques ```json ... ```,
-     * objetos sueltos {...} o arreglos [...].
+     * Parsea de forma resiliente la respuesta de Gemma 4 E2B-it / Gemma 3 local.
+     * Limpia trazas de razonamiento (`<channel|>`, `<thought>`), bloques ```json ... ```
+     * y tolera objetos sueltos {...} o arreglos [...].
      */
     fun parsearLlamadasLocales(respuestaCruda: String): List<LlamadaUtilidad> {
-        val sinTrazas = respuestaCruda
-            .replace(Regex("""<\|channel>thought[\s\S]*?<channel\|>""", RegexOption.IGNORE_CASE), "")
+        val sinCanal = if (respuestaCruda.contains("<channel|>")) {
+            respuestaCruda.substringAfterLast("<channel|>")
+        } else {
+            respuestaCruda
+        }
+
+        val limpia = sinCanal
             .replace(Regex("""<thought>[\s\S]*?</thought>""", RegexOption.IGNORE_CASE), "")
-        val limpia = sinTrazas
             .replace("```json", "", ignoreCase = true)
             .replace("```", "")
             .trim()
@@ -204,7 +288,7 @@ Formato estricto de salida (sin markdown ni texto extra):
     fun generarFunctionDeclarationsGemini(): JSONArray {
         val declaraciones = JSONArray()
         for (utilidad in catalogo) {
-            if (utilidad.nombre == TOOL_DELEGAR_NUBE) continue
+            if (utilidad.nombre == TOOL_DELEGAR_NUBE || utilidad.nombre == TOOL_RESPONDER) continue
 
             val properties = JSONObject()
             val required = JSONArray()
