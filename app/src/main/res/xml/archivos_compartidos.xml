@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Carpetas privadas de Iris que se pueden compartir con apps de notas (FileProvider). -->
 <paths>
+    <cache-path name="updates" path="updates/" />
     <files-path name="adjuntos" path="iris_attachments/" />
     <files-path name="medios" path="iris_media/" />
     <files-path name="documentos" path="iris_documentos/" />
+    <?xml version="1.0" encoding="utf-8"?>
 </paths>
