@@ -10,14 +10,6 @@ android {
     namespace = "com.miasistente.app"
     compileSdk = 35
 
-    // ---------------------------------------------------------------------------------
-    // Firma fija: TODAS las compilaciones (debug y release) se firman con la misma clave.
-    // Android solo deja actualizar una app encima de otra si la firma es idéntica.
-    //
-    // GitHub Actions guarda el keystore en un archivo temporal y exporta su ruta en
-    // RELEASE_KEYSTORE_PATH. Si esa variable no existe (por ejemplo, en un fork), se usa
-    // la clave debug normal y la compilación sigue funcionando igual que antes.
-    // ---------------------------------------------------------------------------------
     val rutaKeystore: String? = System.getenv("RELEASE_KEYSTORE_PATH")
     val hayFirmaFija = !rutaKeystore.isNullOrBlank()
 
@@ -37,13 +29,9 @@ android {
         minSdk = 26
         targetSdk = 35
 
-        // En CI: versionCode = número de commits (solo crece, nunca baja) y versionName
-        // viene de la etiqueta de la release. Sin esas variables se usan estos valores.
-        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 3
-        versionName = System.getenv("VERSION_NAME") ?: "0.3.0"
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 10
+        versionName = System.getenv("VERSION_NAME") ?: "1.1.0"
 
-        // Token de app para el Worker (lo pone GitHub Actions desde el secreto APP_TOKEN).
-        // Solo letras y números. Sin la variable queda vacío y la app no envía la cabecera.
         buildConfigField(
             "String",
             "APP_TOKEN",
@@ -151,7 +139,6 @@ dependencies {
 
 }
 
-// Kotlin 2.4 (la librería de IA local está compilada con esta versión).
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
