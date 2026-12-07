@@ -1,0 +1,1969 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+
+  <!-- SEO & Metadatos Principales -->
+  <title>Iris — Asistente Virtual Híbrido para Android | IA Local + Nube</title>
+  <meta name="description" content="Iris es un asistente virtual inteligente híbrido para Android desarrollado por Cristian Nava. Ejecuta modelos Gemma localmente sin internet con LiteRT-LM o escala a la nube de forma segura." />
+  <meta name="keywords" content="Iris, Asistente Virtual Android, IA Offline, LiteRT-LM, Gemma, Kotlin, Jetpack Compose, Cristian Nava, APK" />
+  <meta name="author" content="Cristian Nava" />
+  <meta name="theme-color" content="#080C21" id="meta-theme-color" />
+
+  <!-- Open Graph / Social Media -->
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Iris — Asistente Virtual Híbrido para Android" />
+  <meta property="og:description" content="Inteligencia artificial híbrida en tu bolsillo: procesamiento offline con LiteRT-LM, cuadernos encriptados, voz continua con Vosk y actualizaciones OTA." />
+  <meta property="og:site_name" content="Iris para Android" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Iris — Asistente Virtual Híbrido para Android" />
+  <meta name="twitter:description" content="IA local sin conexión + nube segura. Diseñado en Kotlin y Jetpack Compose por Cristian Nava." />
+
+  <!-- Favicon SVG Inline -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg viewBox='0 0 554 554' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='66.48' y1='498.6' x2='487.52' y2='44.32' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%23FF696C'/%3E%3Cstop offset='30%25' stop-color='%23F8E983'/%3E%3Cstop offset='60%25' stop-color='%2376E7EE'/%3E%3Cstop offset='100%25' stop-color='%23EEA0E3'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M160 516 C181 477 180 423 165 365 C151 352 143 334 137 317 C124 292 127 265 140 243 C119 247 101 239 92 229 L84 220 Q81 217 85 213 L94 201 C90 191 89 180 92 166 C94 150 104 140 120 134 L108 106 Q106 102 111 105 L151 127 L172 86 Q174 82 178 86 C205 106 218 142 225 176 C229 202 246 222 275 236 C341 254 388 276 414 349 C434 358 440 326 430 286 C416 244 381 200 370 157 C351 93 387 43 448 27 C410 56 398 104 406 139 C413 174 446 222 463 266 C491 350 457 456 390 522 C406 460 374 416 332 392 C299 372 263 376 237 395 C211 415 195 481 160 516 Z' stroke='url(%23g)' stroke-width='28' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+
+  <!-- Google Fonts: Plus Jakarta Sans, Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Prevención de FOUC: aplica el tema guardado antes del primer renderizado -->
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('iris-theme');
+        if (saved === 'light' || saved === 'amoled' || saved === 'dark') {
+          document.documentElement.setAttribute('data-theme', saved);
+        }
+      } catch (e) {}
+    })();
+  </script>
+
+  <style>
+    /* ==========================================================================
+       1. TOKENS DE DISEÑO OFICIALES DE IRIS
+       ========================================================================== */
+    :root {
+      /* Tipografía */
+      --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+      /* Degradado Espectral Oficial */
+      --iris-spectrum: linear-gradient(135deg, #FF696C 0%, #FFAD62 16%, #F8E983 30%, #84E9A5 45%, #76E7EE 60%, #7B9EFF 76%, #BE8DFA 90%, #EEA0E3 100%);
+
+      /* Modo Oscuro (Por defecto) */
+      --bg-base: #080C21;
+      --bg-gradient: linear-gradient(180deg, #080C21 0%, #12112E 48%, #24133D 100%);
+      --card-bg: rgba(41, 35, 66, 0.65);
+      --card-bg-hover: rgba(50, 43, 80, 0.78);
+      --card-border: rgba(255, 255, 255, 0.10);
+      --card-border-hover: rgba(167, 139, 250, 0.38);
+      --nav-bg: rgba(8, 12, 33, 0.72);
+      --accent: #A78BFA;
+      --accent-gradient: linear-gradient(135deg, #B996FF 0%, #8056E8 100%);
+      --accent-glow: rgba(167, 139, 250, 0.28);
+      --text-primary: #F4F0FF;
+      --text-secondary: #B4A9D1;
+      --surface-subtle: rgba(255, 255, 255, 0.05);
+      --surface-code: rgba(8, 12, 33, 0.75);
+      --grid-line: rgba(255, 255, 255, 0.035);
+      --btn-primary-text: #FFFFFF;
+      --phone-shell: #0D1026;
+      --phone-screen: #0A0D20;
+    }
+
+    /* Modo Negro Puro AMOLED */
+    [data-theme="amoled"] {
+      --bg-base: #000000;
+      --bg-gradient: linear-gradient(180deg, #000000 0%, #000000 100%);
+      --card-bg: rgba(18, 18, 24, 0.85);
+      --card-bg-hover: rgba(26, 26, 36, 0.92);
+      --card-border: rgba(255, 255, 255, 0.12);
+      --card-border-hover: rgba(167, 139, 250, 0.45);
+      --nav-bg: rgba(0, 0, 0, 0.82);
+      --accent: #A78BFA;
+      --accent-gradient: linear-gradient(135deg, #B996FF 0%, #8056E8 100%);
+      --accent-glow: rgba(167, 139, 250, 0.22);
+      --text-primary: #F4F0FF;
+      --text-secondary: #B4A9D1;
+      --surface-subtle: rgba(255, 255, 255, 0.06);
+      --surface-code: rgba(12, 12, 16, 0.95);
+      --grid-line: rgba(255, 255, 255, 0.03);
+      --btn-primary-text: #FFFFFF;
+      --phone-shell: #08080A;
+      --phone-screen: #000000;
+    }
+
+    /* Modo Claro */
+    [data-theme="light"] {
+      --bg-base: #F8F6FF;
+      --bg-gradient: linear-gradient(180deg, #F8F6FF 0%, #EFEAFB 50%, #E6DDF8 100%);
+      --card-bg: rgba(255, 255, 255, 0.85);
+      --card-bg-hover: rgba(255, 255, 255, 0.96);
+      --card-border: rgba(28, 22, 56, 0.12);
+      --card-border-hover: rgba(123, 79, 224, 0.35);
+      --nav-bg: rgba(248, 246, 255, 0.78);
+      --accent: #7B4FE0;
+      --accent-gradient: linear-gradient(135deg, #956DF2 0%, #6D3ED6 100%);
+      --accent-glow: rgba(123, 79, 224, 0.20);
+      --text-primary: #1C1638;
+      --text-secondary: #6E6491;
+      --surface-subtle: rgba(28, 22, 56, 0.05);
+      --surface-code: rgba(239, 234, 251, 0.9);
+      --grid-line: rgba(28, 22, 56, 0.04);
+      --btn-primary-text: #FFFFFF;
+      --phone-shell: #1C1638;
+      --phone-screen: #F8F6FF;
+    }
+
+    /* ==========================================================================
+       2. RESET Y BASE
+       ========================================================================== */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      scroll-padding-top: 88px;
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    body {
+      min-height: 100vh;
+      background: var(--bg-gradient);
+      background-attachment: fixed;
+      color: var(--text-primary);
+      line-height: 1.6;
+      overflow-x: hidden;
+      transition: background 0.35s ease, color 0.25s ease;
+    }
+
+    /* Cuadrícula arquitectónica sutil tipo Linear/Vercel */
+    .bg-grid-overlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background-image:
+        linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+      background-size: 56px 56px;
+      mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 35%, transparent 100%);
+      -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 35%, transparent 100%);
+    }
+
+    /* Halo ambiental superior */
+    .ambient-orb {
+      position: fixed;
+      top: -180px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(920px, 95vw);
+      height: 440px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(167, 139, 250, 0.16) 0%, rgba(118, 231, 238, 0.06) 45%, transparent 72%);
+      filter: blur(48px);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    [data-theme="amoled"] .ambient-orb {
+      opacity: 0.45;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button {
+      font-family: inherit;
+      cursor: pointer;
+      border: none;
+      background: none;
+      color: inherit;
+    }
+
+    .container {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 0 20px;
+    }
+
+    /* ==========================================================================
+       3. NAVBAR FLOTANTE CON BLUR
+       ========================================================================== */
+    .navbar-wrapper {
+      position: sticky;
+      top: 14px;
+      z-index: 50;
+      padding: 0 16px;
+      margin-bottom: 24px;
+    }
+
+    .navbar {
+      max-width: 1180px;
+      margin: 0 auto;
+      height: 64px;
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      background: var(--nav-bg);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--card-border);
+      border-radius: 18px;
+      box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.35);
+      transition: background 0.3s ease, border-color 0.3s ease;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-display);
+      font-weight: 800;
+      font-size: 1.2rem;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-logo {
+      width: 30px;
+      height: 30px;
+      flex-shrink: 0;
+      filter: drop-shadow(0 0 10px rgba(167, 139, 250, 0.35));
+    }
+
+    .brand-tag {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 500;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--card-border);
+      color: var(--text-secondary);
+    }
+
+    .nav-links {
+      display: none;
+      align-items: center;
+      gap: 26px;
+      font-size: 0.9rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+
+    .nav-links a {
+      transition: color 0.2s ease;
+    }
+
+    .nav-links a:hover,
+    .nav-links a:focus-visible {
+      color: var(--text-primary);
+    }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    /* Selector de Tema de 3 estados (Oscuro / AMOLED / Claro) */
+    .theme-switcher {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px;
+      border-radius: 999px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--card-border);
+      gap: 2px;
+    }
+
+    .theme-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      color: var(--text-secondary);
+      transition: all 0.2s ease;
+    }
+
+    .theme-btn:hover {
+      color: var(--text-primary);
+    }
+
+    .theme-btn[aria-pressed="true"] {
+      background: var(--accent-gradient);
+      color: #FFFFFF;
+      box-shadow: 0 2px 8px var(--accent-glow);
+    }
+
+    .btn-nav-download {
+      display: none;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 15px;
+      border-radius: 12px;
+      background: var(--accent-gradient);
+      color: var(--btn-primary-text);
+      font-size: 0.85rem;
+      font-weight: 600;
+      box-shadow: 0 4px 16px var(--accent-glow);
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .btn-nav-download:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 6px 22px var(--accent-glow);
+    }
+
+    @media (min-width: 860px) {
+      .nav-links {
+        display: flex;
+      }
+      .btn-nav-download {
+        display: inline-flex;
+      }
+    }
+
+    /* ==========================================================================
+       4. HERO SECTION
+       ========================================================================== */
+    .hero {
+      padding: 36px 0 68px;
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 48px;
+      align-items: center;
+    }
+
+    @media (min-width: 960px) {
+      .hero {
+        padding: 54px 0 88px;
+      }
+      .hero-grid {
+        grid-template-columns: 1.15fr 0.85fr;
+        gap: 44px;
+      }
+    }
+
+    .hero-content {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+    }
+
+    .version-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: var(--card-bg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--card-border);
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 500;
+      color: var(--text-primary);
+      margin-bottom: 22px;
+      transition: border-color 0.25s ease, transform 0.25s ease;
+    }
+
+    .version-badge:hover {
+      border-color: var(--accent);
+      transform: translateY(-1px);
+    }
+
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #84E9A5;
+      box-shadow: 0 0 0 0 rgba(132, 233, 165, 0.7);
+      animation: pulseGreen 2.2s infinite;
+    }
+
+    @keyframes pulseGreen {
+      0% { box-shadow: 0 0 0 0 rgba(132, 233, 165, 0.65); }
+      70% { box-shadow: 0 0 0 8px rgba(132, 233, 165, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(132, 233, 165, 0); }
+    }
+
+    .hero-title-row {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+
+    .hero-logo-wrap {
+      width: 56px;
+      height: 56px;
+      padding: 10px;
+      border-radius: 16px;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      backdrop-filter: blur(16px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.4);
+    }
+
+    .hero-title {
+      font-family: var(--font-display);
+      font-weight: 800;
+      font-size: clamp(2.35rem, 5vw, 3.85rem);
+      line-height: 1.08;
+      letter-spacing: -0.035em;
+    }
+
+    .text-spectrum {
+      background: var(--iris-spectrum);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .hero-subtitle {
+      font-size: clamp(1.02rem, 1.8vw, 1.18rem);
+      color: var(--text-secondary);
+      max-width: 58ch;
+      margin-bottom: 30px;
+      line-height: 1.65;
+    }
+
+    .hero-subtitle strong {
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    .hero-cta-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+      width: 100%;
+      margin-bottom: 18px;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 14px 24px;
+      border-radius: 14px;
+      background: var(--accent-gradient);
+      color: var(--btn-primary-text);
+      font-weight: 600;
+      font-size: 0.98rem;
+      box-shadow: 0 10px 28px -4px var(--accent-glow);
+      transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+    }
+
+    .btn-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 14px 34px -2px var(--accent-glow);
+      filter: brightness(1.05);
+    }
+
+    .btn-primary:active {
+      transform: translateY(0);
+    }
+
+    .apk-meta-pill {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      padding: 3px 8px;
+      border-radius: 8px;
+      background: rgba(8, 12, 33, 0.28);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+    }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 14px 20px;
+      border-radius: 14px;
+      background: var(--card-bg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--card-border);
+      color: var(--text-primary);
+      font-weight: 600;
+      font-size: 0.94rem;
+      transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease;
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--accent);
+      background: var(--card-bg-hover);
+      transform: translateY(-2px);
+    }
+
+    /* Acordeón de Instalación APK en 3 pasos */
+    .install-guide-box {
+      width: 100%;
+      max-width: 580px;
+      margin-top: 8px;
+    }
+
+    .install-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      color: var(--accent);
+      padding: 6px 2px;
+      transition: opacity 0.2s ease;
+    }
+
+    .install-toggle:hover {
+      opacity: 0.85;
+    }
+
+    .install-toggle svg {
+      transition: transform 0.25s ease;
+    }
+
+    .install-toggle[aria-expanded="true"] svg.chevron {
+      transform: rotate(180deg);
+    }
+
+    .install-panel {
+      display: grid;
+      grid-template-rows: 0fr;
+      transition: grid-template-rows 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .install-panel.open {
+      grid-template-rows: 1fr;
+    }
+
+    .install-panel-inner {
+      overflow: hidden;
+    }
+
+    .install-steps-card {
+      margin-top: 10px;
+      padding: 18px;
+      border-radius: 16px;
+      background: var(--card-bg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--card-border);
+      display: grid;
+      gap: 12px;
+    }
+
+    .install-step {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      font-size: 0.88rem;
+      color: var(--text-secondary);
+    }
+
+    .step-num {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      font-weight: 600;
+      width: 24px;
+      height: 24px;
+      border-radius: 8px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--card-border);
+      color: var(--accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .install-step strong {
+      color: var(--text-primary);
+    }
+
+    /* ==========================================================================
+       5. MOCKUP INTERACTIVO DE ANDROID (HERO VISUAL)
+       ========================================================================== */
+    .phone-stage {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      perspective: 1000px;
+    }
+
+    .phone-frame {
+      width: 100%;
+      max-width: 348px;
+      border-radius: 40px;
+      padding: 11px;
+      background: linear-gradient(145deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.04) 50%, rgba(167,139,250,0.22) 100%);
+      box-shadow:
+        0 30px 70px -15px rgba(0, 0, 0, 0.65),
+        0 0 0 1px rgba(255, 255, 255, 0.08);
+      transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .phone-frame:hover {
+      transform: translateY(-4px);
+    }
+
+    .phone-screen {
+      background: var(--phone-screen);
+      border-radius: 30px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--card-border);
+      min-height: 550px;
+      position: relative;
+    }
+
+    /* Barra de estado Android */
+    .android-statusbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 20px 8px;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-secondary);
+    }
+
+    .camera-punch {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #050509;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    /* Top Bar de la App Iris */
+    .app-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--card-border);
+    }
+
+    .app-identity {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 0.95rem;
+    }
+
+    .mode-switch-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--card-border);
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 600;
+      color: var(--text-primary);
+      transition: all 0.2s ease;
+    }
+
+    .mode-switch-pill:hover {
+      border-color: var(--accent);
+    }
+
+    .mode-indicator {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #76E7EE;
+      transition: background 0.25s ease;
+    }
+
+    .mode-switch-pill[data-engine="cloud"] .mode-indicator {
+      background: #BE8DFA;
+    }
+
+    /* Orbe central reactivo de Iris */
+    .iris-orb-container {
+      padding: 20px 16px 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+
+    .iris-orb {
+      width: 68px;
+      height: 68px;
+      border-radius: 50%;
+      background: var(--iris-spectrum);
+      padding: 2px;
+      position: relative;
+      animation: orbFloat 4.5s ease-in-out infinite;
+      box-shadow: 0 0 32px rgba(167, 139, 250, 0.35);
+    }
+
+    .iris-orb-inner {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      background: var(--phone-screen);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    @keyframes orbFloat {
+      0%, 100% { transform: translateY(0) scale(1); }
+      50% { transform: translateY(-4px) scale(1.03); }
+    }
+
+    .orb-status-text {
+      margin-top: 10px;
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      color: var(--text-secondary);
+    }
+
+    /* Chat interactivo dentro del teléfono */
+    .phone-chat-area {
+      flex: 1;
+      padding: 8px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow-y: auto;
+    }
+
+    .chat-bubble {
+      padding: 10px 13px;
+      border-radius: 16px;
+      font-size: 0.8rem;
+      line-height: 1.48;
+      max-width: 90%;
+      animation: fadeUp 0.28s ease;
+    }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .chat-user {
+      align-self: flex-end;
+      background: var(--accent-gradient);
+      color: #FFFFFF;
+      border-bottom-right-radius: 4px;
+      font-weight: 500;
+    }
+
+    .chat-ai {
+      align-self: flex-start;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      color: var(--text-primary);
+      border-bottom-left-radius: 4px;
+    }
+
+    .chat-meta {
+      display: block;
+      margin-top: 6px;
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      color: var(--accent);
+    }
+
+    /* Chips rápidos interactivos */
+    .phone-prompts {
+      padding: 10px 14px 16px;
+      border-top: 1px solid var(--card-border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .prompt-label {
+      font-size: 0.68rem;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+    }
+
+    .prompt-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .prompt-chip {
+      font-size: 0.72rem;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--card-border);
+      color: var(--text-primary);
+      transition: all 0.2s ease;
+    }
+
+    .prompt-chip:hover {
+      border-color: var(--accent);
+      background: var(--card-bg);
+    }
+
+    /* ==========================================================================
+       6. SECCIONES GENERALES Y BENTO GRID DE CAPACIDADES
+       ========================================================================== */
+    .section {
+      padding: 64px 0;
+    }
+
+    .section-header {
+      margin-bottom: 38px;
+      max-width: 680px;
+    }
+
+    .section-eyebrow {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      margin-bottom: 10px;
+    }
+
+    .section-title {
+      font-family: var(--font-display);
+      font-weight: 800;
+      font-size: clamp(1.75rem, 3.5vw, 2.55rem);
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+      margin-bottom: 12px;
+    }
+
+    .section-desc {
+      color: var(--text-secondary);
+      font-size: 1.02rem;
+    }
+
+    /* Bento Grid Asimétrico */
+    .bento-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 18px;
+    }
+
+    @media (min-width: 768px) {
+      .bento-grid {
+        grid-template-columns: repeat(12, 1fr);
+      }
+      .bento-span-7 { grid-column: span 7; }
+      .bento-span-5 { grid-column: span 5; }
+    }
+
+    .glass-card {
+      position: relative;
+      background: var(--card-bg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--card-border);
+      border-radius: 22px;
+      padding: 26px;
+      overflow: hidden;
+      transition: border-color 0.25s ease, transform 0.25s ease, background 0.25s ease;
+    }
+
+    .glass-card::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background: radial-gradient(
+        420px circle at var(--mouse-x, 50%) var(--mouse-y, 0%),
+        rgba(167, 139, 250, 0.14),
+        transparent 70%
+      );
+      opacity: 0;
+      transition: opacity 0.3s ease;
+      pointer-events: none;
+    }
+
+    .glass-card:hover {
+      border-color: var(--card-border-hover);
+      transform: translateY(-2px);
+    }
+
+    .glass-card:hover::before {
+      opacity: 1;
+    }
+
+    .card-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--card-border);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 18px;
+    }
+
+    .card-title {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 1.24rem;
+      letter-spacing: -0.02em;
+      margin-bottom: 8px;
+    }
+
+    .card-text {
+      color: var(--text-secondary);
+      font-size: 0.94rem;
+      line-height: 1.6;
+      margin-bottom: 20px;
+    }
+
+    /* Widgets internos de ingeniería para el Bento Grid */
+    .telemetry-box {
+      padding: 14px;
+      border-radius: 14px;
+      background: var(--surface-code);
+      border: 1px solid var(--card-border);
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      display: grid;
+      gap: 8px;
+    }
+
+    .telemetry-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .tag-pill {
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: rgba(132, 233, 165, 0.14);
+      color: #84E9A5;
+      font-size: 0.7rem;
+      font-weight: 600;
+    }
+
+    [data-theme="light"] .tag-pill {
+      background: rgba(22, 163, 74, 0.12);
+      color: #15803D;
+    }
+
+    .tag-pill-violet {
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: rgba(167, 139, 250, 0.16);
+      color: var(--accent);
+      font-size: 0.7rem;
+      font-weight: 600;
+    }
+
+    /* Visualización de onda de voz Vosk */
+    .voice-wave {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: var(--surface-code);
+      border: 1px solid var(--card-border);
+      gap: 12px;
+    }
+
+    .wave-bars {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      height: 24px;
+    }
+
+    .wave-bars span {
+      width: 3px;
+      border-radius: 999px;
+      background: var(--iris-spectrum);
+      animation: wavePulse 1.2s ease-in-out infinite;
+    }
+
+    .wave-bars span:nth-child(1) { height: 10px; animation-delay: 0.0s; }
+    .wave-bars span:nth-child(2) { height: 22px; animation-delay: 0.15s; }
+    .wave-bars span:nth-child(3) { height: 14px; animation-delay: 0.3s; }
+    .wave-bars span:nth-child(4) { height: 24px; animation-delay: 0.45s; }
+    .wave-bars span:nth-child(5) { height: 12px; animation-delay: 0.6s; }
+    .wave-bars span:nth-child(6) { height: 18px; animation-delay: 0.75s; }
+
+    @keyframes wavePulse {
+      0%, 100% { transform: scaleY(0.55); }
+      50% { transform: scaleY(1.1); }
+    }
+
+    /* ==========================================================================
+       7. CHANGELOG / NOVEDADES EN VIVO DESDE GITHUB
+       ========================================================================== */
+    .release-card {
+      padding: 30px;
+    }
+
+    .release-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 20px;
+      margin-bottom: 22px;
+      border-bottom: 1px solid var(--card-border);
+    }
+
+    .release-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .release-tag {
+      font-family: var(--font-mono);
+      font-size: 0.9rem;
+      font-weight: 600;
+      padding: 5px 12px;
+      border-radius: 10px;
+      background: var(--accent-gradient);
+      color: #FFFFFF;
+    }
+
+    .release-date {
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+    }
+
+    .release-body {
+      color: var(--text-secondary);
+      font-size: 0.95rem;
+      line-height: 1.7;
+    }
+
+    .release-body h3, .release-body h4 {
+      color: var(--text-primary);
+      font-family: var(--font-display);
+      font-size: 1.05rem;
+      margin: 16px 0 8px;
+    }
+
+    .release-body h3:first-child, .release-body h4:first-child {
+      margin-top: 0;
+    }
+
+    .release-body ul {
+      list-style: none;
+      display: grid;
+      gap: 9px;
+      margin: 10px 0;
+    }
+
+    .release-body li {
+      position: relative;
+      padding-left: 20px;
+    }
+
+    .release-body li::before {
+      content: "→";
+      position: absolute;
+      left: 0;
+      color: var(--accent);
+      font-family: var(--font-mono);
+    }
+
+    .release-body code {
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: var(--surface-code);
+      border: 1px solid var(--card-border);
+      color: var(--text-primary);
+    }
+
+    /* ==========================================================================
+       8. SOPORTE, COMUNIDAD Y PORTAFOLIO DEL AUTOR
+       ========================================================================== */
+    .community-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 18px;
+    }
+
+    @media (min-width: 860px) {
+      .community-grid {
+        grid-template-columns: 1.15fr 0.85fr;
+      }
+    }
+
+    .stack-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 16px;
+    }
+
+    .stack-badge {
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--card-border);
+      color: var(--text-primary);
+    }
+
+    .support-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-top: 20px;
+    }
+
+    .support-link-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px;
+      border-radius: 14px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--card-border);
+      transition: border-color 0.2s ease, transform 0.2s ease;
+    }
+
+    .support-link-card:hover {
+      border-color: var(--accent);
+      transform: translateX(3px);
+    }
+
+    .support-link-info {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .support-link-title {
+      font-weight: 600;
+      font-size: 0.94rem;
+      color: var(--text-primary);
+    }
+
+    .support-link-sub {
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+    }
+
+    /* ==========================================================================
+       9. FOOTER
+       ========================================================================== */
+    .footer {
+      margin-top: 40px;
+      padding: 32px 0 44px;
+      border-top: 1px solid var(--card-border);
+      font-size: 0.88rem;
+      color: var(--text-secondary);
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 20px;
+    }
+
+    .footer-links a:hover {
+      color: var(--text-primary);
+    }
+
+    /* ==========================================================================
+       10. UTILIDADES DE ACCESIBILIDAD Y REDUCCIÓN DE MOVIMIENTO
+       ========================================================================== */
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Capas visuales ambientales -->
+  <div class="bg-grid-overlay" aria-hidden="true"></div>
+  <div class="ambient-orb" aria-hidden="true"></div>
+
+  <!-- ========================================================================
+       1. NAVBAR FLOTANTE CON BLUR
+       ======================================================================== -->
+  <header class="navbar-wrapper">
+    <nav class="navbar" aria-label="Navegación principal">
+      <a href="#" class="brand" aria-label="Inicio de Iris">
+        <!-- Logo SVG Oficial de Iris -->
+        <svg class="brand-logo" viewBox="0 0 554 554" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <defs>
+            <linearGradient id="irisSpectrumNav" x1="66.48" y1="498.6" x2="487.52" y2="44.32" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FF696C"/>
+              <stop offset="16%" stop-color="#FFAD62"/>
+              <stop offset="30%" stop-color="#F8E983"/>
+              <stop offset="45%" stop-color="#84E9A5"/>
+              <stop offset="60%" stop-color="#76E7EE"/>
+              <stop offset="76%" stop-color="#7B9EFF"/>
+              <stop offset="90%" stop-color="#BE8DFA"/>
+              <stop offset="100%" stop-color="#EEA0E3"/>
+            </linearGradient>
+          </defs>
+          <path d="M160 516 C181 477 180 423 165 365 C151 352 143 334 137 317 C124 292 127 265 140 243 C119 247 101 239 92 229 L84 220 Q81 217 85 213 L94 201 C90 191 89 180 92 166 C94 150 104 140 120 134 L108 106 Q106 102 111 105 L151 127 L172 86 Q174 82 178 86 C205 106 218 142 225 176 C229 202 246 222 275 236 C341 254 388 276 414 349 C434 358 440 326 430 286 C416 244 381 200 370 157 C351 93 387 43 448 27 C410 56 398 104 406 139 C413 174 446 222 463 266 C491 350 457 456 390 522 C406 460 374 416 332 392 C299 372 263 376 237 395 C211 415 195 481 160 516 Z" stroke="url(#irisSpectrumNav)" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M113 181 Q121 174 129 175" stroke="url(#irisSpectrumNav)" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span>Iris</span>
+        <span class="brand-tag">Android</span>
+      </a>
+
+      <div class="nav-links">
+        <a href="#caracteristicas">Características</a>
+        <a href="#arquitectura">Arquitectura</a>
+        <a href="#novedades">Novedades</a>
+        <a href="#soporte">Soporte</a>
+      </div>
+
+      <div class="nav-actions">
+        <!-- Selector de tema: Oscuro / AMOLED / Claro -->
+        <div class="theme-switcher" role="group" aria-label="Selector de tema visual">
+          <button type="button" class="theme-btn" data-set-theme="dark" aria-pressed="true" title="Modo Oscuro">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          </button>
+          <button type="button" class="theme-btn" data-set-theme="amoled" aria-pressed="false" title="Modo Negro Puro AMOLED">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
+          </button>
+          <button type="button" class="theme-btn" data-set-theme="light" aria-pressed="false" title="Modo Claro">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          </button>
+        </div>
+
+        <a href="https://github.com/CKNZERO3/Asistente/releases/latest" class="btn-nav-download js-apk-download" target="_blank" rel="noopener noreferrer">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Obtener APK</span>
+        </a>
+      </div>
+    </nav>
+  </header>
+
+  <main>
+    <!-- ======================================================================
+         2. HERO SECTION DE ALTO IMPACTO
+         ====================================================================== -->
+    <section class="hero" aria-labelledby="hero-heading">
+      <div class="container hero-grid">
+        <div class="hero-content">
+          <a href="#novedades" class="version-badge" id="hero-version-badge">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            <span id="badge-version-text">Disponible ahora · Cargando versión…</span>
+          </a>
+
+          <div class="hero-title-row">
+            <div class="hero-logo-wrap" aria-hidden="true">
+              <!-- Logo SVG Oficial de Iris en Hero -->
+              <svg width="36" height="36" viewBox="0 0 554 554" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="irisSpectrum" x1="66.48" y1="498.6" x2="487.52" y2="44.32" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#FF696C"/>
+                    <stop offset="16%" stop-color="#FFAD62"/>
+                    <stop offset="30%" stop-color="#F8E983"/>
+                    <stop offset="45%" stop-color="#84E9A5"/>
+                    <stop offset="60%" stop-color="#76E7EE"/>
+                    <stop offset="76%" stop-color="#7B9EFF"/>
+                    <stop offset="90%" stop-color="#BE8DFA"/>
+                    <stop offset="100%" stop-color="#EEA0E3"/>
+                  </linearGradient>
+                </defs>
+                <path d="M160 516 C181 477 180 423 165 365 C151 352 143 334 137 317 C124 292 127 265 140 243 C119 247 101 239 92 229 L84 220 Q81 217 85 213 L94 201 C90 191 89 180 92 166 C94 150 104 140 120 134 L108 106 Q106 102 111 105 L151 127 L172 86 Q174 82 178 86 C205 106 218 142 225 176 C229 202 246 222 275 236 C341 254 388 276 414 349 C434 358 440 326 430 286 C416 244 381 200 370 157 C351 93 387 43 448 27 C410 56 398 104 406 139 C413 174 446 222 463 266 C491 350 457 456 390 522 C406 460 374 416 332 392 C299 372 263 376 237 395 C211 415 195 481 160 516 Z" stroke="url(#irisSpectrum)" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M113 181 Q121 174 129 175" stroke="url(#irisSpectrum)" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <h1 id="hero-heading" class="hero-title">
+              Inteligencia híbrida <span class="text-spectrum">sin límites.</span>
+            </h1>
+          </div>
+
+          <p class="hero-subtitle">
+            <strong>Iris</strong> es el asistente virtual inteligente para Android que equilibra privacidad local y potencia en la nube. Ejecuta modelos <strong>Gemma offline</strong> directamente en tu dispositivo con LiteRT-LM o escala de forma segura cuando necesitas razonamiento avanzado.
+          </p>
+
+          <div class="hero-cta-group">
+            <a href="https://github.com/CKNZERO3/Asistente/releases/latest" class="btn-primary js-apk-download" id="hero-download-btn" target="_blank" rel="noopener noreferrer">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>Descargar APK para Android</span>
+              <span class="apk-meta-pill" id="hero-apk-meta">GitHub Release</span>
+            </a>
+
+            <a href="https://github.com/CKNZERO3/Asistente" class="btn-secondary" target="_blank" rel="noopener noreferrer">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg>
+              <span>Ver Repositorio</span>
+            </a>
+          </div>
+
+          <!-- Guía desplegable de instalación en 3 pasos -->
+          <div class="install-guide-box">
+            <button type="button" class="install-toggle" id="install-toggle-btn" aria-expanded="false" aria-controls="install-panel">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+              <span>¿Cómo instalar el APK en Android en 3 pasos?</span>
+              <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+
+            <div class="install-panel" id="install-panel">
+              <div class="install-panel-inner">
+                <div class="install-steps-card">
+                  <div class="install-step">
+                    <span class="step-num">01</span>
+                    <div><strong>Descarga el paquete oficial:</strong> Pulsa el botón de descarga para obtener el archivo <code style="font-family:var(--font-mono)">Iris-vX.X.X.apk</code> directamente desde GitHub Releases.</div>
+                  </div>
+                  <div class="install-step">
+                    <span class="step-num">02</span>
+                    <div><strong>Autoriza el origen:</strong> Abre el archivo descargado; si Android lo solicita, entra en <em>Configuración</em> y activa <strong>"Permitir desde esta fuente"</strong> para tu navegador o gestor de archivos.</div>
+                  </div>
+                  <div class="install-step">
+                    <span class="step-num">03</span>
+                    <div><strong>Instala y configura tu motor:</strong> Completa la instalación. Al iniciar Iris, la app detectará la RAM de tu teléfono para sugerirte el modelo local óptimo o activar el modo nube.</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mockup Interactivo de Android -->
+        <div class="phone-stage" aria-label="Vista previa interactiva de la aplicación Iris en Android">
+          <div class="phone-frame">
+            <div class="phone-screen">
+              <!-- Barra de estado -->
+              <div class="android-statusbar">
+                <span>12:30</span>
+                <span class="camera-punch" aria-hidden="true"></span>
+                <span id="phone-net-status">OFFLINE · LOCAL</span>
+              </div>
+
+              <!-- Header de la App -->
+              <div class="app-topbar">
+                <div class="app-identity">
+                  <svg width="20" height="20" viewBox="0 0 554 554" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                    <path d="M160 516 C181 477 180 423 165 365 C151 352 143 334 137 317 C124 292 127 265 140 243 C119 247 101 239 92 229 L84 220 Q81 217 85 213 L94 201 C90 191 89 180 92 166 C94 150 104 140 120 134 L108 106 Q106 102 111 105 L151 127 L172 86 Q174 82 178 86 C205 106 218 142 225 176 C229 202 246 222 275 236 C341 254 388 276 414 349 C434 358 440 326 430 286 C416 244 381 200 370 157 C351 93 387 43 448 27 C410 56 398 104 406 139 C413 174 446 222 463 266 C491 350 457 456 390 522 C406 460 374 416 332 392 C299 372 263 376 237 395 C211 415 195 481 160 516 Z" stroke="url(#irisSpectrum)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                  <span>Iris</span>
+                </div>
+                <button type="button" class="mode-switch-pill" id="phone-engine-toggle" data-engine="local" title="Alternar entre motor local y nube">
+                  <span class="mode-indicator"></span>
+                  <span id="phone-engine-label">LiteRT-LM</span>
+                </button>
+              </div>
+
+              <!-- Orbe Espectral -->
+              <div class="iris-orb-container">
+                <div class="iris-orb">
+                  <div class="iris-orb-inner">
+                    <svg width="30" height="30" viewBox="0 0 554 554" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                      <path d="M160 516 C181 477 180 423 165 365 C151 352 143 334 137 317 C124 292 127 265 140 243 C119 247 101 239 92 229 L84 220 Q81 217 85 213 L94 201 C90 191 89 180 92 166 C94 150 104 140 120 134 L108 106 Q106 102 111 105 L151 127 L172 86 Q174 82 178 86 C205 106 218 142 225 176 C229 202 246 222 275 236 C341 254 388 276 414 349 C434 358 440 326 430 286 C416 244 381 200 370 157 C351 93 387 43 448 27 C410 56 398 104 406 139 C413 174 446 222 463 266 C491 350 457 456 390 522 C406 460 374 416 332 392 C299 372 263 376 237 395 C211 415 195 481 160 516 Z" stroke="url(#irisSpectrum)" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+                      <path d="M113 181 Q121 174 129 175" stroke="url(#irisSpectrum)" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                  </div>
+                </div>
+                <span class="orb-status-text" id="phone-orb-status">Vosk listo · Di "Oye Iris" o elige una acción</span>
+              </div>
+
+              <!-- Área de conversación simulada -->
+              <div class="phone-chat-area" id="phone-chat-area" aria-live="polite">
+                <div class="chat-bubble chat-user">
+                  Resume mis apuntes de arquitectura offline.
+                </div>
+                <div class="chat-bubble chat-ai">
+                  He sintetizado 3 notas en <strong>Iris Notebook</strong> sin usar datos móviles: el enrutador asigna tareas ligeras a Gemma local y consultas complejas al worker en la nube.
+                  <span class="chat-meta">⚡ 38 tok/s · Gemma 2B (.litertlm)</span>
+                </div>
+              </div>
+
+              <!-- Prompts interactivos -->
+              <div class="phone-prompts">
+                <span class="prompt-label">Probar simulación rápida:</span>
+                <div class="prompt-chips">
+                  <button type="button" class="prompt-chip" data-demo="ram">Diagnóstico RAM</button>
+                  <button type="button" class="prompt-chip" data-demo="notebook">Buscar en Notebook</button>
+                  <button type="button" class="prompt-chip" data-demo="cloud">Escalar a Nube</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         3. BENTO GRID DE CAPACIDADES (PORTAFOLIO DE INGENIERÍA)
+         ====================================================================== -->
+    <section class="section" id="caracteristicas" aria-labelledby="bento-heading">
+      <div class="container">
+        <div class="section-header" id="arquitectura">
+          <span class="section-eyebrow">Arquitectura & Capacidades</span>
+          <h2 id="bento-heading" class="section-title">Diseñado para rendir al límite del hardware móvil.</h2>
+          <p class="section-desc">
+            Cada módulo de Iris está construido de forma nativa en Android para ofrecer latencia mínima, privacidad criptográfica y resiliencia total sin conexión.
+          </p>
+        </div>
+
+        <div class="bento-grid">
+          <!-- Tarjeta 1: Motor Híbrido (7 columnas) -->
+          <article class="glass-card bento-span-7 js-spotlight">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3m6-3v3M9 20v3m6-3v3M20 9h3m-3 6h3M1 9h3m-3 6h3"/></svg>
+            </div>
+            <h3 class="card-title">Motor Híbrido (LiteRT-LM + Nube)</h3>
+            <p class="card-text">
+              Perfilado automático de RAM libre y núcleos CPU al iniciar. Iris ejecuta modelos cuantizados <code>.litertlm</code> (Gemma) 100% offline en dispositivos compatibles y escala dinámicamente a Cloudflare Workers cuando se requiere contexto extendido.
+            </p>
+            <div class="telemetry-box">
+              <div class="telemetry-row">
+                <span>LOCAL_RUNTIME: gemma-it.litertlm</span>
+                <span class="tag-pill">OFFLINE READY</span>
+              </div>
+              <div class="telemetry-row">
+                <span>CLOUD_FALLBACK: edge-worker.tls13</span>
+                <span class="tag-pill-violet">AUTO-ROUTING</span>
+              </div>
+            </div>
+          </article>
+
+          <!-- Tarjeta 2: Iris Notebook (5 columnas) -->
+          <article class="glass-card bento-span-5 js-spotlight">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M8 7h6"/><path d="M8 11h8"/></svg>
+            </div>
+            <h3 class="card-title">Iris Notebook</h3>
+            <p class="card-text">
+              Cuadernos digitales inteligentes con soporte para adjuntos, indexación instantánea y almacenamiento local encriptado. Tus notas nunca abandonan tu teléfono sin tu consentimiento explícito.
+            </p>
+            <div class="telemetry-box">
+              <div class="telemetry-row">
+                <span>STORAGE: SQLite + Keystore</span>
+                <span class="tag-pill">AES-256</span>
+              </div>
+            </div>
+          </article>
+
+          <!-- Tarjeta 3: Voz Continua y Avatar 3D (5 columnas) -->
+          <article class="glass-card bento-span-5 js-spotlight">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+            </div>
+            <h3 class="card-title">Voz Continua y Avatar 3D</h3>
+            <p class="card-text">
+              Detección de palabra de activación totalmente offline mediante <strong>Vosk</strong>, síntesis de voz natural de baja latencia y un avatar reactivo que responde al flujo acústico en tiempo real.
+            </p>
+            <div class="voice-wave" aria-hidden="true">
+              <span style="font-family:var(--font-mono);font-size:0.74rem;color:var(--text-secondary)">Wake-word: "Oye Iris"</span>
+              <div class="wave-bars">
+                <span></span><span></span><span></span><span></span><span></span><span></span>
+              </div>
+            </div>
+          </article>
+
+          <!-- Tarjeta 4: Actualizaciones OTA Directas (7 columnas) -->
+          <article class="glass-card bento-span-7 js-spotlight">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+            </div>
+            <h3 class="card-title">Actualizaciones OTA Directas</h3>
+            <p class="card-text">
+              Sin depender de tiendas de terceros ni esperas de revisión. Iris consulta directamente la API oficial de GitHub Releases desde la propia aplicación, verifica el paquete firmado y gestiona la instalación con el gestor nativo de paquetes de Android.
+            </p>
+            <div class="telemetry-box">
+              <div class="telemetry-row">
+                <span>SOURCE: github.com/CKNZERO3/Asistente</span>
+                <span class="tag-pill-violet">IN-APP OTA</span>
+              </div>
+              <div class="telemetry-row">
+                <span>INSTALLER: PackageInstaller Session API</span>
+                <span class="tag-pill">VERIFIED</span>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         4. CHANGELOG / NOTAS DE LA ÚLTIMA VERSIÓN EN VIVO
+         ====================================================================== -->
+    <section class="section" id="novedades" aria-labelledby="changelog-heading">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">GitHub Releases · En Vivo</span>
+          <h2 id="changelog-heading" class="section-title">Notas de la última versión</h2>
+          <p class="section-desc">
+            Sincronizado automáticamente con el repositorio oficial de Iris para ofrecerte el binario APK más reciente y su registro de cambios.
+          </p>
+        </div>
+
+        <article class="glass-card release-card js-spotlight" id="release-container">
+          <div class="release-header">
+            <div class="release-meta">
+              <span class="release-tag" id="release-tag">Cargando…</span>
+              <span class="release-date" id="release-date">Consultando api.github.com…</span>
+              <span class="brand-tag" id="release-asset-info">APK Oficial</span>
+            </div>
+
+            <a href="https://github.com/CKNZERO3/Asistente/releases/latest" class="btn-primary js-apk-download" style="padding:10px 18px;font-size:0.88rem" target="_blank" rel="noopener noreferrer">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span id="release-btn-label">Descargar última Release</span>
+            </a>
+          </div>
+
+          <div class="release-body" id="release-body">
+            <p>Obteniendo las notas de lanzamiento desde GitHub…</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         5. SOPORTE, COMUNIDAD Y PORTAFOLIO DEL AUTOR
+         ====================================================================== -->
+    <section class="section" id="soporte" aria-labelledby="support-heading">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">Ingeniería & Comunidad</span>
+          <h2 id="support-heading" class="section-title">Desarrollado con rigor arquitectónico.</h2>
+        </div>
+
+        <div class="community-grid">
+          <!-- Tarjeta de Autoría -->
+          <article class="glass-card js-spotlight">
+            <span class="section-eyebrow" style="margin-bottom:6px">Autor & Arquitecto Principal</span>
+            <h3 class="card-title" style="font-size:1.45rem">Cristian Nava</h3>
+            <p class="card-text">
+              Ingeniero enfocado en sistemas móviles de alto rendimiento e inteligencia artificial en el borde (Edge AI). Iris nace con la premisa de demostrar que un asistente moderno en Android puede ofrecer fluidez nativa a 60/120fps, inferencia local privada y una arquitectura serverless escalable en la nube.
+            </p>
+
+            <div class="stack-badges" aria-label="Stack tecnológico utilizado">
+              <span class="stack-badge">Kotlin</span>
+              <span class="stack-badge">Jetpack Compose</span>
+              <span class="stack-badge">LiteRT-LM (Gemma)</span>
+              <span class="stack-badge">Vosk Offline ASR</span>
+              <span class="stack-badge">Cloudflare Workers</span>
+              <span class="stack-badge">Material You / Glass UI</span>
+            </div>
+          </article>
+
+          <!-- Tarjeta de Soporte y Feedback -->
+          <article class="glass-card js-spotlight">
+            <span class="section-eyebrow" style="margin-bottom:6px">Canales Oficiales</span>
+            <h3 class="card-title">Soporte y Feedback</h3>
+            <p class="card-text" style="margin-bottom:14px">
+              ¿Encontraste un error en tu modelo de dispositivo o quieres proponer una nueva capacidad para Iris?
+            </p>
+
+            <div class="support-actions">
+              <a href="https://github.com/CKNZERO3/Asistente/issues" class="support-link-card" target="_blank" rel="noopener noreferrer">
+                <div class="support-link-info">
+                  <div class="card-icon" style="margin-bottom:0;width:38px;height:38px">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                  </div>
+                  <div>
+                    <div class="support-link-title">GitHub Issues</div>
+                    <div class="support-link-sub">Reportar bugs o solicitar funciones</div>
+                  </div>
+                </div>
+                <span aria-hidden="true" style="color:var(--accent)">↗</span>
+              </a>
+
+              <a href="mailto:TU_CORREO_DE_IRIS?subject=Soporte%20Iris%20Android" class="support-link-card">
+                <div class="support-link-info">
+                  <div class="card-icon" style="margin-bottom:0;width:38px;height:38px">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+                  </div>
+                  <div>
+                    <div class="support-link-title">Correo Directo de Soporte</div>
+                    <div class="support-link-sub">Contacto técnico oficial de Iris</div>
+                  </div>
+                </div>
+                <span aria-hidden="true" style="color:var(--accent)">→</span>
+              </a>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ========================================================================
+       6. FOOTER
+       ======================================================================== -->
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div style="display:flex;align-items:center;gap:10px">
+        <svg width="22" height="22" viewBox="0 0 554 554" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <path d="M160 516 C181 477 180 423 165 365 C151 352 143 334 137 317 C124 292 127 265 140 243 C119 247 101 239 92 229 L84 220 Q81 217 85 213 L94 201 C90 191 89 180 92 166 C94 150 104 140 120 134 L108 106 Q106 102 111 105 L151 127 L172 86 Q174 82 178 86 C205 106 218 142 225 176 C229 202 246 222 275 236 C341 254 388 276 414 349 C434 358 440 326 430 286 C416 244 381 200 370 157 C351 93 387 43 448 27 C410 56 398 104 406 139 C413 174 446 222 463 266 C491 350 457 456 390 522 C406 460 374 416 332 392 C299 372 263 376 237 395 C211 415 195 481 160 516 Z" stroke="url(#irisSpectrum)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span>© 2026 Iris · Cristian Nava. Todos los derechos reservados.</span>
+      </div>
+
+      <div class="footer-links">
+        <a href="https://github.com/CKNZERO3/Asistente" target="_blank" rel="noopener noreferrer">Código Fuente</a>
+        <a href="https://github.com/CKNZERO3/Asistente/releases" target="_blank" rel="noopener noreferrer">Historial de Releases</a>
+        <a href="https://github.com/CKNZERO3/Asistente/issues" target="_blank" rel="noopener noreferrer">Reportar un Problema</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ========================================================================
+       JAVASCRIPT ES6+ (TEMA, INTERACTIVIDAD Y CONEXIÓN EN VIVO A GITHUB)
+       ======================================================================== -->
+  <script>
+    (function () {
+      'use strict';
+
+      const GITHUB_API_LATEST = 'https://api.github.com/repos/CKNZERO3/Asistente/releases/latest';
+      const GITHUB_FALLBACK_URL = 'https://github.com/CKNZERO3/Asistente/releases/latest';
+
+      /* ----------------------------------------------------------------------
+         1. GESTIÓN DE TEMA (OSCURO / AMOLED / CLARO)
+         ---------------------------------------------------------------------- */
+      const rootEl = document.documentElement;
+      const themeButtons = document.querySelectorAll('[data-set-theme]');
+      const metaThemeColor = document.getElementById('meta-theme-color');
+
+      const themeMetaColors = {
+        dark: '#080C21',
+        amoled: '#000000',
+        light: '#F8F6FF'
+      };
+
+      function applyTheme(theme) {
+        const validTheme = ['dark', 'amoled', 'light'].includes(theme) ? theme : 'dark';
+        rootEl.setAttribute('data-theme', validTheme);
+        if (metaThemeColor) {
+          metaThemeColor.setAttribute('content', themeMetaColors[validTheme]);
+        }
+        themeButtons.forEach((btn) => {
+          const isCurrent = btn.getAttribute('data-set-theme') === validTheme;
+          btn.setAttribute('aria-pressed', String(isCurrent));
+        });
+        try {
+          localStorage.setItem('iris-theme', validTheme);
+        } catch (e) {}
+      }
+
+      // Sincronizar estado inicial de botones con el atributo aplicado en <head>
+      applyTheme(rootEl.getAttribute('data-theme') || 'dark');
+
+      themeButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          applyTheme(btn.getAttribute('data-set-theme'));
+        });
+      });
+
+      /* ----------------------------------------------------------------------
+         2. ACORDEÓN DE INSTALACIÓN APK
+         ---------------------------------------------------------------------- */
+      const installToggleBtn = document.getElementById('install-toggle-btn');
+      const installPanel = document.getElementById('install-panel');
+
+      if (installToggleBtn && installPanel) {
+        installToggleBtn.addEventListener('click', () => {
+          const expanded = installToggleBtn.getAttribute('aria-expanded') === 'true';
+          installToggleBtn.setAttribute('aria-expanded', String(!expanded));
+          installPanel.classList.toggle('open', !expanded);
+        });
+      }
+
+      /* ----------------------------------------------------------------------
+         3. EFECTO SPOTLIGHT EN TARJETAS BENTO (60 FPS)
+         ---------------------------------------------------------------------- */
+      const spotlightCards = document.querySelectorAll('.js-spotlight');
+      spotlightCards.forEach((card) => {
+        card.addEventListener('pointermove', (e) => {
+          const rect = card.getBoundingClientRect();
+          const x = e.clientX - rect.left;
+          const y = e.clientY - rect.top;
+          card.style.setProperty('--mouse-x', `${x}px`);
+          card.style.setProperty('--mouse-y', `${y}px`);
+        }, { passive: true });
+      });
+
+      /* ----------------------------------------------------------------------
+         4. MOCKUP INTERACTIVO DE ANDROID EN HERO
+         ---------------------------------------------------------------------- */
+      const engineToggle = document.getElementById('phone-engine-toggle');
+      const engineLabel = document.getElementById('phone-engine-label');
+      const netStatus = document.getElementById('phone-net-status');
+      const chatArea = document.getElementById('phone-chat-area');
+      const demoChips = document.querySelectorAll('[data-demo]');
+
+      let currentEngine = 'local'; // 'local' | 'cloud'
+
+      const demoResponses = {
+        ram: {
+          user: '¿Cuánta RAM tengo disponible para el modelo local?',
+          ai: 'Memoria libre detectada: <strong>4.2 GB</strong>. Perfil óptimo asignado para <code>gemma-2b-it.litertlm</code> con aceleración XNNPACK activa.',
+          meta: '⚡ Hardware Profiler · 0 ms red'
+        },
+        notebook: {
+          user: 'Busca en Iris Notebook las claves del proyecto.',
+          ai: 'Encontrado en cuaderno encriptado <strong>"Infraestructura"</strong>: 2 notas verificadas mediante Android Keystore sin conexión externa.',
+          meta: '🔒 Iris Notebook · AES-256 Local'
+        },
+        cloud: {
+          user: 'Analiza este documento extenso y genera un plan.',
+          ai: 'Escalando consulta al worker seguro de Iris en Cloudflare para ventana de contexto ampliada y síntesis estructurada.',
+          meta: '☁️ Hybrid Router · TLS 1.3 Edge'
+        }
+      };
+
+      function appendChatTurn(userText, aiHtml, metaText) {
+        if (!chatArea) return;
+        chatArea.innerHTML = `
+          <div class="chat-bubble chat-user">${userText}</div>
+          <div class="chat-bubble chat-ai">
+            ${aiHtml}
+            <span class="chat-meta">${metaText}</span>
+          </div>
+        `;
+      }
+
+      if (engineToggle) {
+        engineToggle.addEventListener('click', () => {
+          currentEngine = currentEngine === 'local' ? 'cloud' : 'local';
+          engineToggle.setAttribute('data-engine', currentEngine);
+          if (currentEngine === 'local') {
+            engineLabel.textContent = 'LiteRT-LM';
+            netStatus.textContent = 'OFFLINE · LOCAL';
+            appendChatTurn(
+              'Cambiar a modo privado sin internet.',
+              'Motor cambiado a <strong>LiteRT-LM local</strong>. Todas las inferencias se procesan directamente en tu CPU/NPU.',
+              '⚡ Gemma Local · 100% Offline'
+            );
+          } else {
+            engineLabel.textContent = 'Nube Híbrida';
+            netStatus.textContent = 'ONLINE · EDGE';
+            appendChatTurn(
+              'Activar asistencia híbrida en la nube.',
+              'Enrutamiento híbrido activo. Iris combinará tu contexto local con razonamiento en <strong>Cloudflare Workers</strong>.',
+              '☁️ Iris Cloud · Encriptado'
+            );
+          }
+        });
+      }
+
+      demoChips.forEach((chip) => {
+        chip.addEventListener('click', () => {
+          const key = chip.getAttribute('data-demo');
+          const item = demoResponses[key];
+          if (!item) return;
+          if (key === 'cloud' && currentEngine !== 'cloud' && engineToggle) {
+            currentEngine = 'cloud';
+            engineToggle.setAttribute('data-engine', 'cloud');
+            engineLabel.textContent = 'Nube Híbrida';
+            netStatus.textContent = 'ONLINE · EDGE';
+          }
+          appendChatTurn(item.user, item.ai, item.meta);
+        });
+      });
+
+      /* ----------------------------------------------------------------------
+         5. CONEXIÓN EN VIVO CON GITHUB RELEASES API
+         ---------------------------------------------------------------------- */
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function formatInlineMarkdown(escapedText) {
+        return escapedText
+          .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+          .replace(/`([^`]+)`/g, '<code>$1</code>');
+      }
+
+      function parseReleaseBodyToHtml(markdown) {
+        if (!markdown || !markdown.trim()) {
+          return '<p>Esta versión incluye mejoras de rendimiento, estabilidad en el motor híbrido y optimizaciones de interfaz.</p>';
+        }
+
+        const lines = markdown.split(/\r?\n/);
+        let html = '';
+        let inList = false;
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line) {
+            if (inList) {
+              html += '</ul>';
+              inList = false;
+            }
+            continue;
+          }
+
+          const escaped = escapeHtml(line);
+
+          // Encabezados Markdown (## o ###)
+          const headingMatch = escaped.match(/^#{1,4}\s+(.+)$/);
+          if (headingMatch) {
+            if (inList) {
+              html += '</ul>';
+              inList = false;
+            }
+            html += `<h3>${formatInlineMarkdown(headingMatch[1])}</h3>`;
+            continue;
+          }
+
+          // Elementos de lista (- , * , + )
+          const listMatch = escaped.match(/^[-*+]\s+(.+)$/);
+          if (listMatch) {
+            if (!inList) {
+              html += '<ul>';
+              inList = true;
+            }
+            html += `<li>${formatInlineMarkdown(listMatch[1])}</li>`;
+            continue;
+          }
+
+          // Párrafo normal
+          if (inList) {
+            html += '</ul>';
+            inList = false;
+          }
+          html += `<p>${formatInlineMarkdown(escaped)}</p>`;
+        }
+
+        if (inList) {
+          html += '</ul>';
+        }
+
+        return html;
+      }
+
+      function formatBytesToMB(bytes) {
+        if (!bytes || isNaN(bytes)) return null;
+        return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+      }
+
+      function formatSpanishDate(isoDate) {
+        try {
+          const date = new Date(isoDate);
+          return new Intl.DateTimeFormat('es-ES', {
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric'
+          }).format(date);
+        } catch (e) {
+          return '';
+        }
+      }
+
+      async function loadLatestGitHubRelease() {
+        const badgeTextEl = document.getElementById('badge-version-text');
+        const heroApkMetaEl = document.getElementById('hero-apk-meta');
+        const releaseTagEl = document.getElementById('release-tag');
+        const releaseDateEl = document.getElementById('release-date');
+        const releaseAssetInfoEl = document.getElementById('release-asset-info');
+        const releaseBodyEl = document.getElementById('release-body');
+        const releaseBtnLabelEl = document.getElementById('release-btn-label');
+        const downloadLinks = document.querySelectorAll('.js-apk-download');
+
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 6500);
+
+        try {
+          const response = await fetch(GITHUB_API_LATEST, {
+            headers: { 'Accept': 'application/vnd.github+json' },
+            signal: controller.signal
+          });
+          clearTimeout(timeoutId);
+
+          if (!response.ok) {
+            throw new Error(`GitHub API HTTP ${response.status}`);
+          }
+
+          const data = await response.json();
+          const version = data.tag_name || 'Última versión';
+          const formattedDate = data.published_at ? formatSpanishDate(data.published_at) : 'Publicado en GitHub';
+
+          // Buscar binario .apk en los assets de la release
+          const assets = Array.isArray(data.assets) ? data.assets : [];
+          const apkAsset = assets.find((a) => a && typeof a.name === 'string' && a.name.toLowerCase().endsWith('.apk'));
+
+          const downloadUrl = apkAsset && apkAsset.browser_download_url
+            ? apkAsset.browser_download_url
+            : (data.html_url || GITHUB_FALLBACK_URL);
+
+          const sizeMB = apkAsset ? formatBytesToMB(apkAsset.size) : null;
+          const metaSummary = sizeMB ? `${version} · ${sizeMB}` : version;
+
+          // Actualizar UI con datos reales
+          if (badgeTextEl) badgeTextEl.textContent = `Disponible ahora · ${version}`;
+          if (heroApkMetaEl) heroApkMetaEl.textContent = metaSummary;
+          if (releaseTagEl) releaseTagEl.textContent = version;
+          if (releaseDateEl) releaseDateEl.textContent = `Publicado el ${formattedDate}`;
+          if (releaseAssetInfoEl) {
+            releaseAssetInfo
