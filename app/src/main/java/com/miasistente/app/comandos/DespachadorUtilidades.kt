@@ -1,6 +1,7 @@
 package com.miasistente.app.comandos
 
 import com.miasistente.app.memoria.MemoriaLocal
+import com.miasistente.app.ui.ChatAttachment
 import java.util.ArrayDeque
 
 data class ResultadoDespachoHibrido(
@@ -13,7 +14,7 @@ data class ResultadoDespachoHibrido(
 
 /**
  * Memoria conversacional corta (últimos 2–3 turnos) para que el enrutador local
- * Gemma 4 E2B-it resuelva referencias implícitas como "apágala", "ciérrala" o "detenlo".
+ * resuelva referencias implícitas como "apágala", "ciérrala" o "detenlo".
  */
 object HistorialTurnosRouter {
     private const val MAX_TURNOS = 3
@@ -38,15 +39,17 @@ object HistorialTurnosRouter {
 }
 
 /**
- * Ejecuta en cadena las utilidades seleccionadas por el enrutador local (Gemma 4 E2B-it)
- * conectándose con [EjecutorLocal], [GestorNotas], [MemoriaLocal] y [ClimaOpenMeteo].
+ * Ejecuta en cadena las utilidades seleccionadas por el enrutador local
+ * conectándose con [EjecutorLocal], [GestorNotas], [MemoriaLocal],
+ * [ClimaOpenMeteo] y [BuscadorWebLocal].
  */
 class DespachadorUtilidades(
     private val parser: IntentParser,
     private val local: EjecutorLocal,
     private val notas: GestorNotas,
     private val memoria: MemoriaLocal,
-    private val clima: ClimaOpenMeteo
+    private val clima: ClimaOpenMeteo,
+    private val buscadorWeb: BuscadorWebLocal = BuscadorWebLocal()
 ) {
 
     suspend fun despachar(
@@ -93,6 +96,7 @@ class DespachadorUtilidades(
         }
 
         val confirmaciones = mutableListOf<String>()
+        val adjuntosGenerados = mutableListOf<ChatAttachment>()
         var huboExito = false
 
         for (llamada in llamadas) {
@@ -100,6 +104,7 @@ class DespachadorUtilidades(
             if (res != null) {
                 if (res.exito) huboExito = true
                 if (res.mensaje.isNotBlank()) confirmaciones.add(res.mensaje.trim())
+                if (res.adjuntos.isNotEmpty()) adjuntosGenerados.addAll(res.adjuntos)
             } else if (llamada.tool == RegistroUtilidades.TOOL_WEB) {
                 val q = llamada.args["query"].orEmpty().ifBlank { comandoOriginal }
                 return ResultadoDespachoHibrido(
@@ -110,12 +115,18 @@ class DespachadorUtilidades(
             }
         }
 
-        return if (confirmaciones.isNotEmpty()) {
+        return if (confirmaciones.isNotEmpty() || adjuntosGenerados.isNotEmpty()) {
             val resumenFinal = confirmaciones.joinToString(" ")
-            HistorialTurnosRouter.registrarTurno(comandoOriginal, resumenFinal)
+            if (resumenFinal.isNotBlank()) {
+                HistorialTurnosRouter.registrarTurno(comandoOriginal, resumenFinal)
+            }
             ResultadoDespachoHibrido(
                 manejadoLocalmente = true,
-                resultado = ResultadoComando(huboExito, resumenFinal)
+                resultado = ResultadoComando(
+                    exito = huboExito,
+                    mensaje = resumenFinal,
+                    adjuntos = adjuntosGenerados
+                )
             )
         } else {
             ResultadoDespachoHibrido(manejadoLocalmente = false)
@@ -130,11 +141,16 @@ class DespachadorUtilidades(
         RegistroUtilidades.TOOL_SISTEMA -> {
             val accion = llamada.args["accion"].orEmpty().lowercase().trim()
             val valor = llamada.args["valor"].orEmpty().lowercase().trim()
-            if (accion == "hora") {
-                val hora = HabilidadesLocales().responder("que hora es") ?: "No pude leer la hora."
-                ResultadoComando(true, hora)
-            } else {
-                local.ejecutar(Intencion.ControlSistema(accion, valor))
+            when (accion) {
+                "hora" -> {
+                    val hora = HabilidadesLocales().responder("que hora es") ?: "No pude leer la hora."
+                    ResultadoComando(true, hora)
+                }
+                "fecha" -> {
+                    val fecha = HabilidadesLocales().responder("que fecha es") ?: "No pude leer la fecha."
+                    ResultadoComando(true, fecha)
+                }
+                else -> local.ejecutar(Intencion.ControlSistema(accion, valor))
             }
         }
 
@@ -236,7 +252,12 @@ class DespachadorUtilidades(
                 val datos = runCatching { clima.consultar(ciudad) }.getOrNull()
                 if (datos != null) ResultadoComando(true, ClimaTexto.resumen(datos)) else null
             } else {
-                null
+                val busqueda = runCatching { buscadorWeb.buscar(q) }.getOrNull()
+                if (busqueda != null && busqueda.items.isNotEmpty()) {
+                    ResultadoComando(true, busqueda.comoRespuestaFormateada())
+                } else {
+                    null
+                }
             }
         }
 
