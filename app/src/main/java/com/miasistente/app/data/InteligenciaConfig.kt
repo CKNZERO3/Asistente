@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
 import android.os.StatFs
+import com.miasistente.app.comandos.IrisModelSelector
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -184,20 +185,20 @@ enum class ProveedorIA(
     IRIS_NUBE(
         id = "iris_nube",
         titulo = "Iris Cloud (Predeterminado)",
-        descripcion = "Proxy seguro de Iris con rotación automática de modelos Gemini.",
+        descripcion = "Proxy seguro de Iris: Gemini Decision 1 elige el mejor modelo activo y rota entre ellos.",
         requiereApiKey = false,
         requiereEndpoint = false,
         endpointDefecto = "",
-        modeloDefecto = "gemini-3.5-flash-lite"
+        modeloDefecto = IrisModelSelector.MODELO_AUTO
     ),
     GEMINI_DIRECTO(
         id = "gemini_directo",
         titulo = "Google Gemini API (Clave propia)",
-        descripcion = "Conecta directamente con Google AI Studio usando tu propia API Key.",
+        descripcion = "Conecta con Google AI Studio usando tu propia API Key; Gemini Decision 1 elige el modelo.",
         requiereApiKey = true,
         requiereEndpoint = false,
         endpointDefecto = "https://generativelanguage.googleapis.com/v1beta/models",
-        modeloDefecto = "gemini-3.5-flash-lite"
+        modeloDefecto = IrisModelSelector.MODELO_AUTO
     ),
     OPENAI_COMPATIBLE(
         id = "openai_compatible",
@@ -302,6 +303,30 @@ class InteligenciaConfig(context: Context) {
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val secureStorage = SecureStorage(appContext)
 
+    init {
+        migrarEnrutamientoInteligente()
+    }
+
+    /**
+     * Una sola vez: Iris Cloud y Gemini directo pasan a "auto" (enrutamiento con gemini-decision-1).
+     * Se descartan los modelos fijados por defecto en versiones anteriores y los que ya no están en el
+     * catálogo activo (cuota 0 / 0 o desconocidos). Una elección manual válida distinta se conserva.
+     */
+    private fun migrarEnrutamientoInteligente() {
+        if (prefs.getBoolean(KEY_MIGRACION_ENRUTAMIENTO, false)) return
+        val editor = prefs.edit()
+        listOf(ProveedorIA.IRIS_NUBE, ProveedorIA.GEMINI_DIRECTO).forEach { proveedor ->
+            val clave = "modelo_${proveedor.id}"
+            val guardado = prefs.getString(clave, null)?.trim().orEmpty()
+            if (guardado.isNotEmpty() &&
+                (guardado in MODELOS_PREDETERMINADOS_ANTERIORES || !IrisModelSelector.esModeloPermitido(guardado))
+            ) {
+                editor.remove(clave)
+            }
+        }
+        editor.putBoolean(KEY_MIGRACION_ENRUTAMIENTO, true).apply()
+    }
+
     var proveedorActivo: ProveedorIA
         get() = ProveedorIA.desdeId(prefs.getString(KEY_PROVEEDOR, null))
         set(valor) {
@@ -384,10 +409,14 @@ class InteligenciaConfig(context: Context) {
         prefs.edit().putString("endpoint_${proveedor.id}", endpoint.trim()).apply()
     }
 
-    fun modeloProveedor(proveedor: ProveedorIA): String =
-        prefs.getString("modelo_${proveedor.id}", null)
-            ?.takeIf { it.isNotBlank() }
-            ?: proveedor.modeloDefecto
+    fun modeloProveedor(proveedor: ProveedorIA): String {
+        val guardado = prefs.getString("modelo_${proveedor.id}", null)?.trim().orEmpty()
+        if (proveedor == ProveedorIA.IRIS_NUBE || proveedor == ProveedorIA.GEMINI_DIRECTO) {
+            // "auto" (enrutamiento con gemini-decision-1) salvo que haya un modelo activo elegido a mano.
+            return if (IrisModelSelector.esModeloPermitido(guardado)) guardado else IrisModelSelector.MODELO_AUTO
+        }
+        return guardado.ifBlank { proveedor.modeloDefecto }
+    }
 
     fun guardarModeloProveedor(proveedor: ProveedorIA, modelo: String) {
         prefs.edit().putString("modelo_${proveedor.id}", modelo.trim()).apply()
@@ -454,6 +483,10 @@ class InteligenciaConfig(context: Context) {
         private const val KEY_CONECTOR_WEB = "conector_busqueda_web"
         private const val KEY_NOMBRE_MODELO_LOCAL = "nombre_modelo_local"
         private const val KEY_REGLAS = "reglas_comportamiento_json"
+        private const val KEY_MIGRACION_ENRUTAMIENTO = "migracion_enrutamiento_decision_v1"
+
+        /** Modelos que versiones anteriores guardaban como valor por defecto. */
+        private val MODELOS_PREDETERMINADOS_ANTERIORES = setOf("gemini-3.5-flash-lite", "gemini-3.5-flash")
 
         fun serializarReglas(reglas: List<ReglaComportamiento>): String {
             val arr = JSONArray()
