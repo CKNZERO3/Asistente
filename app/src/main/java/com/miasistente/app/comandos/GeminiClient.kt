@@ -44,21 +44,30 @@ object Conectividad {
     }
 }
 
+/**
+ * Cliente de Iris Cloud (Cloudflare Worker). Hace UNA sola petición HTTP desde el teléfono: con el
+ * modelo "auto" el Worker clasifica la intención con `gemini-decision-1`, elige el modelo y recorre
+ * su cadena de respaldo. El teléfono solo reintenta ante fallos de red o 5xx.
+ */
 class GeminiClient(
-    private val modelo: String = IrisModelSelector.MODELO_GENERAL
+    private val modelo: String = IrisModelSelector.MODELO_AUTO
 ) {
 
     private data class EntradaCache(val texto: String, val expiraEnMs: Long)
 
     companion object {
-        const val MODELO_POR_DEFECTO = IrisModelSelector.MODELO_GENERAL
+        const val MODELO_POR_DEFECTO = IrisModelSelector.MODELO_AUTO
         private const val BASE = "https://asistente.cristian-nava-ruido.workers.dev/v1beta/models"
         private const val TAG = "IrisGeminiClient"
         private val cuota = CuotaModelos()
 
-        private const val TIMEOUT_CONEXION_MS = 8_000
-        private const val TIMEOUT_LECTURA_FLASH_MS = 14_000
-        private const val TIMEOUT_LECTURA_COMPLEJA_MS = 30_000
+        // Timeouts por intento. El presupuesto total queda por debajo del límite global de 30 s de MainActivity.
+        private const val TIMEOUT_CONEXION_MS = 5_000
+        private const val TIMEOUT_LECTURA_MS = 10_000
+        private const val MAX_INTENTOS = 3 // 1 intento + 2 reintentos rápidos
+        private const val PRESUPUESTO_TOTAL_MS = 24_000L
+        private const val MIN_INTENTO_MS = 2_500L
+        private const val PAUSA_REINTENTO_MS = 300L
 
         // Optimización TPM/RPM: historial compacto y espaciado entre ráfagas
         private const val MAX_MENSAJES_HISTORIAL = 4
@@ -113,7 +122,8 @@ class GeminiClient(
         esCompleja: Boolean = false
     ): Result<String> = withContext(Dispatchers.IO) {
         val contextoPrevio = snapshotHistorial()
-        val claveNorm = "${normalizar(pregunta)}|web=$permitirBusquedaWeb|hist=${contextoPrevio.size}|extra=${instruccionesExtra.hashCode()}"
+        val claveNorm = "${normalizar(pregunta)}|m=$modeloSolicitado|web=$permitirBusquedaWeb|" +
+            "hist=${contextoPrevio.size}|extra=${instruccionesExtra.hashCode()}"
 
         // 1. Caché local (0 peticiones API para consultas repetidas sin búsqueda en vivo)
         if (!permitirBusquedaWeb && contextoPrevio.isEmpty()) {
@@ -157,6 +167,13 @@ class GeminiClient(
         resultado
     }
 
+    /** "auto" (enrutamiento con Decision 1) salvo que se pida un modelo activo concreto. */
+    private fun resolverModelo(solicitado: String): String = when {
+        IrisModelSelector.esModeloAutomatico(solicitado) -> IrisModelSelector.MODELO_AUTO
+        IrisModelSelector.esModeloPermitido(solicitado) -> solicitado
+        else -> IrisModelSelector.MODELO_AUTO
+    }
+
     private suspend fun ejecutarConsultaProtegida(
         pregunta: String,
         contextoPrevio: List<Pair<String, String>>,
@@ -165,55 +182,63 @@ class GeminiClient(
         permitirBusquedaWeb: Boolean,
         esCompleja: Boolean
     ): Result<String> {
-        val modeloInicial = modeloSolicitado
-            .takeIf(IrisModelSelector::esModeloPermitido)
-            ?: if (esCompleja) IrisModelSelector.MODELO_AVANZADO else MODELO_POR_DEFECTO
+        val solicitado = resolverModelo(modeloSolicitado)
 
-        // Máximo 2 modelos por petición para no multiplicar llamadas en caso de 429
-        val todos = candidatosFallback(modeloInicial).take(2)
-        val candidatos = todos.filter(cuota::disponible)
-        if (candidatos.isEmpty()) {
-            val espera = todos.minOf(cuota::segundosRestantes)
+        // Si toda la cadena de la nube estaba agotada hace poco, no se gasta red: se falla al instante
+        // para que el procesador responda con el modelo local.
+        if (!cuota.disponible(solicitado)) {
+            val espera = cuota.segundosRestantes(solicitado)
             return Result.failure(
-                HttpException(429, "Cuota agotada temporalmente; reintenta en $espera s.", todos.first(), espera)
+                HttpException(429, "Cuota agotada temporalmente; reintenta en $espera s.", solicitado, espera)
             )
         }
 
+        val limiteMs = System.currentTimeMillis() + PRESUPUESTO_TOTAL_MS
         var ultimoError: Throwable? = null
 
-        for (indice in candidatos.indices) {
-            val modeloActual = candidatos[indice]
+        for (intento in 1..MAX_INTENTOS) {
+            if (limiteMs - System.currentTimeMillis() < MIN_INTENTO_MS) break
             try {
                 respetarEspaciadoMinimo()
-                val texto = llamarConCompatibilidad(
+                val restanteMs = limiteMs - System.currentTimeMillis()
+                if (restanteMs < MIN_INTENTO_MS) break
+
+                val (texto, modeloUsado) = llamar(
                     pregunta = pregunta,
                     historialPrevio = contextoPrevio,
-                    modelo = modeloActual,
+                    modeloSolicitado = solicitado,
                     instruccionesExtra = instruccionesExtra,
                     permitirBusquedaWeb = permitirBusquedaWeb,
-                    esCompleja = esCompleja
+                    esCompleja = esCompleja,
+                    restanteMs = restanteMs
                 )
-                cuota.registrarExito(modeloActual)
+                cuota.registrarExito(solicitado)
+                Log.i(TAG, "Respuesta de la nube con $modeloUsado (intento $intento).")
                 registrarTurno(pregunta, texto)
                 return Result.success(texto)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: HttpException) {
                 ultimoError = e
-                if (e.codigo == 429 && !e.message.orEmpty().contains("Worker", ignoreCase = true)) {
-                    cuota.registrarAgotada(modeloActual, e.retryAfterSegundos)
+                Log.e(TAG, "Nube: HTTP ${e.codigo} con ${e.modelo}: ${e.message?.take(240)}")
+                if (e.codigo == 429) {
+                    // El límite propio del Worker no significa que los modelos estén agotados.
+                    if (!e.message.orEmpty().contains("Worker", ignoreCase = true)) {
+                        cuota.registrarAgotada(solicitado, e.retryAfterSegundos)
+                    }
+                    return Result.failure(e)
                 }
-                val puedeCambiar = indice < candidatos.lastIndex && debeProbarModeloAlternativo(e)
-                if (puedeCambiar) {
-                    Log.w(TAG, "Modelo $modeloActual devolvió HTTP ${e.codigo}; probando respaldo.")
-                    continue
-                }
-                Log.e(TAG, "Falló $modeloActual con HTTP ${e.codigo}: ${e.message?.take(240)}")
-                return Result.failure(e)
+                // 4xx (clave, ruta, formato): reintentar no cambia nada. 5xx: sí puede ser pasajero.
+                if (e.codigo in 400..499) return Result.failure(e)
+            } catch (e: IOException) {
+                ultimoError = e
+                Log.e(TAG, "Nube: fallo de red o tiempo de espera (${e.javaClass.simpleName}): ${e.message?.take(160)}")
+                if (e.message.orEmpty().contains("texto utilizable")) return Result.failure(e)
             } catch (e: Exception) {
-                Log.e(TAG, "No se pudo completar la consulta con $modeloActual.", e)
+                Log.e(TAG, "Nube: no se pudo completar la consulta.", e)
                 return Result.failure(e)
             }
+            if (intento < MAX_INTENTOS) delay(PAUSA_REINTENTO_MS)
         }
 
         return Result.failure(ultimoError ?: IOException("No hay un modelo disponible."))
@@ -230,80 +255,16 @@ class GeminiClient(
         }
     }
 
-    private fun debeProbarModeloAlternativo(error: HttpException): Boolean {
-        val mensaje = error.message.orEmpty()
-        return when (error.codigo) {
-            404 -> !mensaje.contains("Ruta no encontrada", ignoreCase = true)
-            429 -> !mensaje.contains("Worker", ignoreCase = true)
-            503 -> true
-            else -> false
-        }
-    }
-
-    private fun candidatosFallback(modeloSolicitado: String): List<String> =
-        when (modeloSolicitado) {
-            IrisModelSelector.MODELO_AVANZADO ->
-                listOf(
-                    IrisModelSelector.MODELO_AVANZADO,
-                    IrisModelSelector.MODELO_GENERAL
-                )
-            IrisModelSelector.MODELO_AVANZADO_ALTERNO ->
-                listOf(
-                    IrisModelSelector.MODELO_AVANZADO_ALTERNO,
-                    IrisModelSelector.MODELO_GENERAL
-                )
-            else ->
-                listOf(
-                    IrisModelSelector.MODELO_GENERAL,
-                    IrisModelSelector.MODELO_LIGERO_ALTERNO
-                )
-        }.distinct()
-
-    private fun llamarConCompatibilidad(
-        pregunta: String,
-        historialPrevio: List<Pair<String, String>>,
-        modelo: String,
-        instruccionesExtra: String,
-        permitirBusquedaWeb: Boolean,
-        esCompleja: Boolean
-    ): String {
-        return try {
-            llamar(
-                pregunta = pregunta,
-                historialPrevio = historialPrevio,
-                modelo = modelo,
-                instruccionesExtra = instruccionesExtra,
-                conBusqueda = permitirBusquedaWeb,
-                desactivarThinking = !esCompleja,
-                esCompleja = esCompleja,
-                readTimeoutMs = if (esCompleja) TIMEOUT_LECTURA_COMPLEJA_MS else TIMEOUT_LECTURA_FLASH_MS
-            )
-        } catch (e: HttpException) {
-            if (e.codigo != 400) throw e
-            Log.i(TAG, "Reintentando $modelo en modo compatible.")
-            llamar(
-                pregunta = pregunta,
-                historialPrevio = historialPrevio,
-                modelo = modelo,
-                instruccionesExtra = instruccionesExtra,
-                conBusqueda = false,
-                desactivarThinking = false,
-                esCompleja = esCompleja,
-                readTimeoutMs = if (esCompleja) TIMEOUT_LECTURA_COMPLEJA_MS else TIMEOUT_LECTURA_FLASH_MS
-            )
-        }
-    }
-
+    /** Devuelve el texto final y el modelo que respondió (cabecera X-Iris-Modelo del Worker). */
     private fun llamar(
         pregunta: String,
         historialPrevio: List<Pair<String, String>>,
-        modelo: String,
+        modeloSolicitado: String,
         instruccionesExtra: String,
-        conBusqueda: Boolean,
-        desactivarThinking: Boolean,
+        permitirBusquedaWeb: Boolean,
         esCompleja: Boolean,
-        readTimeoutMs: Int
-    ): String {
+        restanteMs: Long
+    ): Pair<String, String> {
         val contentsArray = JSONArray().apply {
             for ((rol, textoTurno) in historialPrevio) {
                 put(
@@ -319,12 +280,11 @@ class GeminiClient(
             )
         }
 
+        // Sin `tools` ni `thinkingConfig`: el Worker decide si adjunta google_search (solo con
+        // gemini-2.5-flash-lite) y ajusta la salida según el modelo elegido.
         val genConfig = JSONObject().apply {
             put("maxOutputTokens", if (esCompleja) 2048 else 700)
             put("temperature", if (esCompleja) 0.5 else 0.4)
-            if (desactivarThinking) {
-                put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
-            }
         }
 
         val cuerpo = JSONObject().apply {
@@ -332,25 +292,26 @@ class GeminiClient(
                 "systemInstruction",
                 JSONObject().put(
                     "parts",
-                    JSONArray().put(JSONObject().put("text", instruccionConFecha(instruccionesExtra, conBusqueda)))
+                    JSONArray().put(JSONObject().put("text", instruccionConFecha(instruccionesExtra)))
                 )
             )
             put("contents", contentsArray)
             put("generationConfig", genConfig)
-            if (conBusqueda) {
-                put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
-            }
         }
 
-        val url = "$BASE/$modelo:generateContent"
+        val url = "$BASE/$modeloSolicitado:generateContent"
         val conexion = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = TIMEOUT_CONEXION_MS
-            readTimeout = readTimeoutMs
+            connectTimeout = minOf(TIMEOUT_CONEXION_MS.toLong(), restanteMs).toInt()
+            readTimeout = minOf(TIMEOUT_LECTURA_MS.toLong(), restanteMs).toInt()
             doOutput = true
             useCaches = false
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
             setRequestProperty("Accept", "application/json")
+            if (permitirBusquedaWeb) {
+                // Permiso del usuario: el Worker solo usa búsqueda si esta cabecera está presente.
+                setRequestProperty("X-Iris-Busqueda-Web", "1")
+            }
             if (BuildConfig.APP_TOKEN.isNotBlank()) {
                 setRequestProperty("X-App-Token", BuildConfig.APP_TOKEN)
             }
@@ -367,11 +328,13 @@ class GeminiClient(
                 val detalle = flujoError?.bufferedReader()?.use { it.readText() }.orEmpty()
                 val mensaje = extraerError(detalle) ?: "Error HTTP $codigo"
                 val retryAfter = extraerSegundosReintento(conexion.getHeaderField("Retry-After"), mensaje)
-                throw HttpException(codigo, mensaje, modelo, retryAfter)
+                throw HttpException(codigo, mensaje, modeloSolicitado, retryAfter)
             }
 
+            val modeloUsado = conexion.getHeaderField("X-Iris-Modelo")?.takeIf { it.isNotBlank() }
+                ?: modeloSolicitado
             val respuesta = conexion.inputStream.bufferedReader().use { it.readText() }
-            return extraerTexto(respuesta)
+            return extraerTexto(respuesta) to modeloUsado
         } finally {
             conexion.disconnect()
         }
@@ -383,17 +346,12 @@ class GeminiClient(
         return match?.groupValues?.get(1)?.toDoubleOrNull()?.toLong()?.plus(1L)
     }
 
-    private fun instruccionConFecha(instruccionesExtra: String, conBusqueda: Boolean): String {
+    private fun instruccionConFecha(instruccionesExtra: String): String {
         val formato = SimpleDateFormat(
             "EEEE d 'de' MMMM 'de' yyyy, HH:mm",
             Locale.forLanguageTag("es")
         )
-        val reglaWeb = if (conBusqueda) {
-            " Usa la búsqueda en internet y responde con los datos más actuales."
-        } else {
-            ""
-        }
-        val base = "$INSTRUCCION Fecha y hora: ${formato.format(Date())}.$reglaWeb"
+        val base = "$INSTRUCCION Fecha y hora: ${formato.format(Date())}."
         val extra = instruccionesExtra.trim()
         return if (extra.isEmpty()) base
         else "$base\n\nInstrucciones personalizadas del usuario:\n$extra"
@@ -406,6 +364,7 @@ class GeminiClient(
             null
         }
 
+    /** Concatena solo el texto final de `candidates[0].content.parts`, ignorando los `thought`. */
     private fun extraerTexto(json: String): String {
         val partes = JSONObject(json)
             .optJSONArray("candidates")?.optJSONObject(0)
@@ -415,6 +374,7 @@ class GeminiClient(
             if (partes != null) {
                 for (i in 0 until partes.length()) {
                     val parte = partes.optJSONObject(i) ?: continue
+                    if (parte.optBoolean("thought", false)) continue
                     append(parte.optString("text").orEmpty())
                 }
             }
