@@ -1,6 +1,8 @@
 package com.miasistente.app.comandos
 
+import android.util.Log
 import com.miasistente.app.data.ProveedorIA
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -15,6 +17,10 @@ import java.util.Locale
 /**
  * Cliente HTTP multi-proveedor (Google Gemini API directa, OpenAI, Groq, Ollama/Local)
  * que opera con las claves cifradas en [com.miasistente.app.data.SecureStorage].
+ *
+ * Con Gemini directo y el modelo "auto", la intención se clasifica con `gemini-decision-1`
+ * (`POST /v1beta/decisions`, 0 tokens de salida) y después se llama a `:generateContent` con la cadena
+ * de modelos de esa ruta. `google_search` solo se envía a gemini-2.5-flash-lite.
  */
 class ClienteProveedoresIA {
 
@@ -27,26 +33,33 @@ class ClienteProveedoresIA {
         instruccionesExtra: String = "",
         permitirBusquedaWeb: Boolean = true
     ): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            when (proveedor) {
-                ProveedorIA.GEMINI_DIRECTO -> consultarGeminiDirecto(
-                    baseUrl = normalizarBaseGemini(endpoint),
-                    modelo = modelo.ifBlank { proveedor.modeloDefecto },
-                    apiKey = apiKey,
-                    pregunta = pregunta,
-                    instruccionesExtra = instruccionesExtra,
-                    permitirBusquedaWeb = permitirBusquedaWeb
-                )
-                ProveedorIA.OPENAI_COMPATIBLE, ProveedorIA.OLLAMA_LOCAL -> consultarOpenAICompatible(
-                    endpoint = normalizarEndpointOpenAI(endpoint.ifBlank { proveedor.endpointDefecto }),
-                    modelo = modelo.ifBlank { proveedor.modeloDefecto },
-                    apiKey = apiKey,
-                    requiereKey = proveedor.requiereApiKey,
-                    pregunta = pregunta,
-                    instruccionesExtra = instruccionesExtra
-                )
-                else -> error("Proveedor no compatible con consulta externa directa.")
-            }
+        try {
+            Result.success(
+                when (proveedor) {
+                    ProveedorIA.GEMINI_DIRECTO -> consultarGeminiDirecto(
+                        baseUrl = normalizarBaseGemini(endpoint),
+                        modelo = modelo.ifBlank { proveedor.modeloDefecto },
+                        apiKey = apiKey,
+                        pregunta = pregunta,
+                        instruccionesExtra = instruccionesExtra,
+                        permitirBusquedaWeb = permitirBusquedaWeb
+                    )
+                    ProveedorIA.OPENAI_COMPATIBLE, ProveedorIA.OLLAMA_LOCAL -> consultarOpenAICompatible(
+                        endpoint = normalizarEndpointOpenAI(endpoint.ifBlank { proveedor.endpointDefecto }),
+                        modelo = modelo.ifBlank { proveedor.modeloDefecto },
+                        apiKey = apiKey,
+                        requiereKey = proveedor.requiereApiKey,
+                        pregunta = pregunta,
+                        instruccionesExtra = instruccionesExtra
+                    )
+                    else -> error("Proveedor no compatible con consulta externa directa.")
+                }
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Log.e(TAG, "Fallo con el proveedor ${proveedor.id}: ${e.javaClass.simpleName}: ${e.message?.take(240)}")
+            Result.failure(e)
         }
     }
 
@@ -71,6 +84,8 @@ class ClienteProveedoresIA {
         }
     }
 
+    // --- Gemini directo ---------------------------------------------------------------------
+
     private fun consultarGeminiDirecto(
         baseUrl: String,
         modelo: String,
@@ -82,30 +97,112 @@ class ClienteProveedoresIA {
         if (apiKey.isBlank()) {
             throw HttpException(401, "Falta configurar tu API Key de Google Gemini.", modelo)
         }
-        return try {
-            llamarGeminiDirecto(
-                baseUrl = baseUrl,
-                modelo = modelo,
-                apiKey = apiKey,
-                pregunta = pregunta,
-                instruccionesExtra = instruccionesExtra,
-                conBusqueda = permitirBusquedaWeb,
-                conUtilidades = true
-            )
-        } catch (e: HttpException) {
-            if (e.codigo == 400) {
-                llamarGeminiDirecto(
+
+        val limiteMs = System.currentTimeMillis() + PRESUPUESTO_TOTAL_MS
+        val candidatos = elegirCandidatos(baseUrl, modelo, apiKey, pregunta, permitirBusquedaWeb)
+
+        var ultimoError: Throwable? = null
+        var intentos = 0
+
+        for (candidato in candidatos) {
+            val restanteMs = limiteMs - System.currentTimeMillis()
+            if (restanteMs < MIN_INTENTO_MS || intentos >= MAX_INTENTOS_NUBE) break
+            intentos++
+
+            try {
+                return llamarGeminiDirecto(
                     baseUrl = baseUrl,
-                    modelo = modelo,
+                    modelo = candidato.modelo,
                     apiKey = apiKey,
                     pregunta = pregunta,
                     instruccionesExtra = instruccionesExtra,
-                    conBusqueda = false,
-                    conUtilidades = false
+                    // REGLA CRÍTICA: google_search solo con gemini-2.5-flash-lite.
+                    conBusqueda = candidato.conBusqueda && IrisModelSelector.admiteBusquedaWeb(candidato.modelo),
+                    restanteMs = restanteMs
                 )
-            } else {
+            } catch (e: CancellationException) {
                 throw e
+            } catch (e: HttpException) {
+                ultimoError = e
+                Log.w(TAG, "Gemini ${candidato.modelo}: HTTP ${e.codigo}; probando el siguiente modelo.")
+                // Con la clave rechazada no sirve probar otros modelos.
+                if (e.codigo == 401 || e.codigo == 403) throw e
+            } catch (e: IOException) {
+                ultimoError = e
+                Log.w(TAG, "Gemini ${candidato.modelo}: ${e.javaClass.simpleName}; probando el siguiente modelo.")
             }
+        }
+
+        throw ultimoError ?: IOException("No hay un modelo disponible.")
+    }
+
+    /** Modelo "auto": decide `gemini-decision-1`; si falla, heurística local. Modelo concreto: ese y su cadena. */
+    private fun elegirCandidatos(
+        baseUrl: String,
+        modelo: String,
+        apiKey: String,
+        pregunta: String,
+        permitirBusquedaWeb: Boolean
+    ): List<CandidatoNube> {
+        if (!IrisModelSelector.esModeloAutomatico(modelo) && IrisModelSelector.esModeloPermitido(modelo)) {
+            return IrisModelSelector.candidatosParaModelo(modelo, permitirBusquedaWeb)
+        }
+        val ruta = clasificarConDecision(baseUrl, apiKey, pregunta)
+            ?: IrisModelSelector.clasificarLocal(pregunta)
+        Log.i(TAG, "Ruta elegida: $ruta")
+        return IrisModelSelector.candidatosNube(ruta, permitirBusquedaWeb)
+    }
+
+    /** `POST /v1beta/decisions` con `gemini-decision-1`. Devuelve null si falla o tarda demasiado. */
+    private fun clasificarConDecision(baseUrl: String, apiKey: String, pregunta: String): RutaNube? {
+        return try {
+            val criterios = JSONObject().also { c ->
+                IrisModelSelector.CRITERIOS_DECISION.forEach { (clave, descripcion) -> c.put(clave, descripcion) }
+            }
+            val cuerpo = JSONObject().apply {
+                put("model", IrisModelSelector.MODELO_DECISION)
+                put("input", pregunta.take(MAX_CHARS_DECISION))
+                put(
+                    "questions",
+                    JSONObject().put(
+                        "ruta",
+                        JSONObject().apply {
+                            put("type", "choice")
+                            put("instructions", IrisModelSelector.INSTRUCCION_DECISION)
+                            put("criteria", criterios)
+                        }
+                    )
+                )
+            }
+
+            val conexion = (URL(urlDecisions(baseUrl)).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = TIMEOUT_DECISION_CONEXION_MS
+                readTimeout = TIMEOUT_DECISION_LECTURA_MS
+                doOutput = true
+                useCaches = false
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("x-goog-api-key", apiKey.trim())
+            }
+
+            try {
+                conexion.outputStream.use { it.write(cuerpo.toString().toByteArray(Charsets.UTF_8)) }
+                val codigo = conexion.responseCode
+                if (codigo !in 200..299) {
+                    Log.w(TAG, "Decision 1 respondió HTTP $codigo; se usa la clasificación local.")
+                    return null
+                }
+                val respuesta = conexion.inputStream.bufferedReader().use { it.readText() }
+                interpretarDecision(respuesta)
+            } finally {
+                conexion.disconnect()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Decision 1 no disponible (${e.javaClass.simpleName}); se usa la clasificación local.")
+            null
         }
     }
 
@@ -116,46 +213,41 @@ class ClienteProveedoresIA {
         pregunta: String,
         instruccionesExtra: String,
         conBusqueda: Boolean,
-        conUtilidades: Boolean = true
+        restanteMs: Long
     ): String {
+        val instruccion = construirSystemPrompt(instruccionesExtra)
+        val esGemma = modelo.startsWith("gemma-")
+
+        // Gemma no admite `systemInstruction` de forma fiable: se antepone al mensaje del usuario.
+        val textoUsuario = if (esGemma) "Instrucciones para el asistente:\n$instruccion\n\n$pregunta" else pregunta
+
         val cuerpo = JSONObject().apply {
-            put(
-                "systemInstruction",
-                JSONObject().put(
-                    "parts",
-                    JSONArray().put(JSONObject().put("text", construirSystemPrompt(instruccionesExtra)))
+            if (!esGemma) {
+                put(
+                    "systemInstruction",
+                    JSONObject().put("parts", JSONArray().put(JSONObject().put("text", instruccion)))
                 )
-            )
+            }
             put(
                 "contents",
                 JSONArray().put(
                     JSONObject().put("role", "user")
-                        .put("parts", JSONArray().put(JSONObject().put("text", pregunta)))
+                        .put("parts", JSONArray().put(JSONObject().put("text", textoUsuario)))
                 )
             )
-            // Nivel 2: Búsqueda web + Function Calling nativo de utilidades de Iris
-            val toolsArray = JSONArray()
-            if (conBusqueda) {
-                toolsArray.put(JSONObject().put("google_search", JSONObject()))
-            }
-            if (conUtilidades) {
-                toolsArray.put(
-                    JSONObject().put(
-                        "functionDeclarations",
-                        RegistroUtilidades.generarFunctionDeclarationsGemini()
-                    )
-                )
-            }
-            if (toolsArray.length() > 0) {
-                put("tools", toolsArray)
+            // Única herramienta permitida y solo para gemini-2.5-flash-lite (en Gemini 3 y 4 su cuota es 0 / 0
+            // y provoca HTTP 400). No se envían functionDeclarations: esta ruta nunca ejecuta llamadas a
+            // funciones y combinarlas con google_search también produce HTTP 400.
+            if (conBusqueda && IrisModelSelector.admiteBusquedaWeb(modelo)) {
+                put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
             }
         }
 
         val url = "$baseUrl/$modelo:generateContent"
         val conexion = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = TIMEOUT_CONEXION_MS
-            readTimeout = TIMEOUT_LECTURA_MS
+            connectTimeout = minOf(TIMEOUT_CONEXION_MS.toLong(), restanteMs).toInt()
+            readTimeout = minOf(TIMEOUT_LECTURA_MS.toLong(), restanteMs).toInt()
             doOutput = true
             useCaches = false
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -179,6 +271,8 @@ class ClienteProveedoresIA {
             conexion.disconnect()
         }
     }
+
+    // --- OpenAI compatible / Ollama ---------------------------------------------------------
 
     private fun consultarOpenAICompatible(
         endpoint: String,
@@ -212,7 +306,8 @@ class ClienteProveedoresIA {
         val conexion = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = TIMEOUT_CONEXION_MS
-            readTimeout = TIMEOUT_LECTURA_MS
+            // Un servidor local (Ollama) puede tardar más que la nube, pero sin pasar de los 30 s globales.
+            readTimeout = TIMEOUT_LECTURA_COMPATIBLE_MS
             doOutput = true
             useCaches = false
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -258,13 +353,43 @@ class ClienteProveedoresIA {
         }
 
     companion object {
-        private const val TIMEOUT_CONEXION_MS = 15_000
-        private const val TIMEOUT_LECTURA_MS = 60_000
+        private const val TAG = "IrisClienteIA"
+
+        // Timeouts por intento; el presupuesto total queda por debajo de los 30 s de MainActivity.
+        private const val TIMEOUT_CONEXION_MS = 5_000
+        private const val TIMEOUT_LECTURA_MS = 10_000
+        private const val TIMEOUT_LECTURA_COMPATIBLE_MS = 25_000
+        private const val TIMEOUT_DECISION_CONEXION_MS = 2_000
+        private const val TIMEOUT_DECISION_LECTURA_MS = 2_500
+        private const val PRESUPUESTO_TOTAL_MS = 24_000L
+        private const val MIN_INTENTO_MS = 2_000L
+        private const val MAX_INTENTOS_NUBE = 3 // 1 intento + 2 reintentos rápidos con el siguiente modelo
+        private const val MAX_CHARS_DECISION = 4_000
 
         fun normalizarBaseGemini(raw: String): String {
             val limpia = raw.trim().trimEnd('/')
             return if (limpia.isBlank()) "https://generativelanguage.googleapis.com/v1beta/models"
             else limpia
+        }
+
+        /** `https://…/v1beta/models` -> `https://…/v1beta/decisions`. */
+        fun urlDecisions(baseModelos: String): String {
+            val raiz = baseModelos.trim().trimEnd('/').removeSuffix("/models")
+            return "$raiz/decisions"
+        }
+
+        /**
+         * Lee la respuesta de la API Decisions: `answers.ruta.choice` y `confidence`. Con confianza
+         * baja se evitan los modelos de cuota escasa y se usa la conversación general.
+         */
+        fun interpretarDecision(json: String): RutaNube? {
+            val respuesta = JSONObject(json).optJSONObject("answers")?.optJSONObject("ruta") ?: return null
+            val ruta = RutaNube.desdeEtiqueta(respuesta.optString("choice")) ?: return null
+            val confianza = respuesta.optDouble("confidence", Double.NaN)
+            if (!confianza.isNaN() && confianza < IrisModelSelector.UMBRAL_CONFIANZA_RUTA) {
+                return RutaNube.CONVERSACION_GENERAL
+            }
+            return ruta
         }
 
         fun normalizarEndpointOpenAI(raw: String): String {
@@ -275,6 +400,7 @@ class ClienteProveedoresIA {
             else limpia
         }
 
+        /** Concatena solo el texto final de `candidates[0].content.parts`, ignorando los `thought`. */
         fun extraerTextoGemini(json: String): String {
             val partes = JSONObject(json)
                 .optJSONArray("candidates")?.optJSONObject(0)
@@ -284,6 +410,7 @@ class ClienteProveedoresIA {
                 if (partes != null) {
                     for (i in 0 until partes.length()) {
                         val parte = partes.optJSONObject(i) ?: continue
+                        if (parte.optBoolean("thought", false)) continue
                         append(parte.optString("text").orEmpty())
                     }
                 }
