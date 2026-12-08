@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.provider.CalendarContract
 import android.provider.Settings
-import com.miasistente.app.BuildConfig
+import android.util.Log
 import com.miasistente.app.accesibilidad.IrisAccessibilityService
 import com.miasistente.app.data.Ajustes
 import com.miasistente.app.data.InteligenciaConfig
@@ -304,11 +304,6 @@ class ProcesadorComandos(context: Context) {
 
         val seleccion = IrisModelSelector.seleccionar(pregunta)
         val complejoFinal = esCompleja || seleccion.categoria == CategoriaTarea.COMPLEJA
-        val modeloObjetivo = if (complejoFinal) {
-            IrisModelSelector.MODELO_AVANZADO
-        } else {
-            seleccion.modelo
-        }
         val tiempoReal = IrisModelSelector.requiereTiempoReal(pregunta)
 
         if (tiempoReal && !inteligencia.conectorBusquedaWeb) {
@@ -366,7 +361,6 @@ class ProcesadorComandos(context: Context) {
 
         val resultadoNube = consultarIris(
             pregunta = pregunta,
-            modelo = modeloObjetivo,
             intentarLocalSiFalla = !usarLocalPrimero && !tiempoReal,
             esCompleja = complejoFinal
         )
@@ -410,7 +404,7 @@ class ProcesadorComandos(context: Context) {
                     return res
                 }
         }
-        return consultarIris(peticion, IrisModelSelector.MODELO_LIGERO, intentarLocalSiFalla = !cabeEnLocal)
+        return consultarIris(peticion, intentarLocalSiFalla = !cabeEnLocal)
             .also { registrarSiRespuestaUtil(it) }
     }
 
@@ -436,9 +430,13 @@ class ProcesadorComandos(context: Context) {
         }
     }
 
+    /**
+     * Consulta a la nube y, si toda la cadena falla (sin red, tiempo agotado o cuota agotada), responde
+     * en silencio con el modelo local cuando [intentarLocalSiFalla] lo permite. Los detalles técnicos
+     * de cualquier error van solo a Logcat, nunca al chat.
+     */
     private suspend fun consultarIris(
         pregunta: String,
-        modelo: String? = null,
         intentarLocalSiFalla: Boolean = true,
         esCompleja: Boolean = false
     ): ResultadoComando {
@@ -458,20 +456,18 @@ class ProcesadorComandos(context: Context) {
                 permitirBusquedaWeb = false
             )
             resOllama.onSuccess { return ResultadoComando(true, it) }
+            Log.e(TAG, "Ollama local: ${resOllama.exceptionOrNull()?.message?.take(240)}")
             if (intentarLocalSiFalla && modeloLocal.disponible()) {
                 modeloLocal.generar(systemPromptLocal(pregunta), pregunta)
-                    .onSuccess { return ResultadoComando(true, AVISO_SIN_NUBE + it) }
+                    .onSuccess { return ResultadoComando(true, it) }
             }
-            return ResultadoComando(
-                false,
-                resOllama.exceptionOrNull()?.message ?: "No pude conectar con tu servidor Ollama local."
-            )
+            return ResultadoComando(false, "No pude conectar con tu servidor Ollama local.")
         }
 
         if (!Conectividad.hayInternet(appContext)) {
             if (intentarLocalSiFalla && modeloLocal.disponible()) {
                 modeloLocal.generar(systemPromptLocal(pregunta), pregunta)
-                    .onSuccess { return ResultadoComando(true, AVISO_SIN_NUBE + it) }
+                    .onSuccess { return ResultadoComando(true, it) }
             }
             return ResultadoComando(false, "Ahora mismo no tengo conexión a internet.")
         }
@@ -487,9 +483,10 @@ class ProcesadorComandos(context: Context) {
                 permitirBusquedaWeb = permitirWeb
             )
             resExterno.onSuccess { return ResultadoComando(true, it) }
+            resExterno.exceptionOrNull()?.let { registrarErrorNube(it) }
             if (intentarLocalSiFalla && modeloLocal.disponible()) {
                 modeloLocal.generar(systemPromptLocal(pregunta), pregunta)
-                    .onSuccess { return ResultadoComando(true, AVISO_SIN_NUBE + it) }
+                    .onSuccess { return ResultadoComando(true, it) }
             }
             return ResultadoComando(
                 false,
@@ -497,31 +494,39 @@ class ProcesadorComandos(context: Context) {
             )
         }
 
-        val elegido = modelo ?: IrisModelSelector.seleccionar(pregunta).modelo
+        // Iris Cloud: UNA petición al Worker; Gemini Decision 1 elige el modelo en el borde
+        // ("auto"), salvo que el usuario haya fijado a mano un modelo activo.
+        val modeloNube = inteligencia.modeloProveedor(ProveedorIA.IRIS_NUBE)
 
         return gemini.preguntar(
             pregunta = pregunta,
-            modeloSolicitado = elegido,
+            modeloSolicitado = modeloNube,
             instruccionesExtra = instruccionesExtra,
             permitirBusquedaWeb = permitirWeb,
             esCompleja = esCompleja
         ).fold(
             onSuccess = { ResultadoComando(true, it) },
             onFailure = { errorNube ->
+                registrarErrorNube(errorNube)
                 if (intentarLocalSiFalla && modeloLocal.disponible()) {
                     modeloLocal.generar(systemPromptLocal(pregunta), pregunta)
-                        .onSuccess { return ResultadoComando(true, AVISO_SIN_NUBE + it) }
+                        .onSuccess { return ResultadoComando(true, it) }
                 }
                 ResultadoComando(false, mensajeAmigable(errorNube))
             }
         )
     }
 
-    private fun mensajeAmigable(error: Throwable): String {
-        val base = mensajeBase(error)
-        if (!BuildConfig.DEBUG || error !is HttpException) return base
-        val detalle = error.message.orEmpty().replace('\n', ' ').take(160)
-        return "$base\n[detalle: HTTP ${error.codigo} · ${error.modelo} · $detalle]"
+    /** Mensaje para el chat: nunca incluye códigos HTTP ni detalles del proveedor (van a Logcat). */
+    private fun mensajeAmigable(error: Throwable): String = mensajeBase(error)
+
+    private fun registrarErrorNube(error: Throwable) {
+        if (error is HttpException) {
+            val detalle = error.message.orEmpty().replace('\n', ' ').take(240)
+            Log.e(TAG, "Error de la nube: HTTP ${error.codigo} · ${error.modelo} · $detalle")
+        } else {
+            Log.e(TAG, "Error de la nube: ${error.javaClass.simpleName}: ${error.message.orEmpty().take(240)}")
+        }
     }
 
     private fun mensajeBase(error: Throwable): String = when {
@@ -540,7 +545,11 @@ class ProcesadorComandos(context: Context) {
     }
 
     private companion object {
+        const val TAG = "IrisProcesador"
         const val CONTEXTO_APPS = "app_abierta"
+
+        // Ya no se antepone a ninguna respuesta (el respaldo local es silencioso). Se conserva solo para
+        // limpiar textos guardados con versiones anteriores.
         const val AVISO_SIN_NUBE =
             "No pude consultar a la nube; esta respuesta viene de mi modelo local y puede tener errores.\n\n"
         val patronAccionSistema = Regex(
