@@ -18,27 +18,143 @@ data class PeticionDocumento(
     val tema: String
 )
 
+/** Ruta de nube que decide `gemini-decision-1` (o, si falla, una heurística local). */
+enum class RutaNube(val etiquetaDecision: String) {
+    BUSQUEDA_ACTUAL("busqueda_actual"),
+    RAZONAMIENTO_COMPLEJO("razonamiento_complejo"),
+    CONVERSACION_GENERAL("conversacion_general");
+
+    companion object {
+        fun desdeEtiqueta(etiqueta: String?): RutaNube? =
+            entries.firstOrNull { it.etiquetaDecision == etiqueta }
+    }
+}
+
+/** Un modelo de la cadena de respaldo. [conBusqueda] solo se respeta con [IrisModelSelector.MODELO_BUSQUEDA]. */
+data class CandidatoNube(
+    val modelo: String,
+    val conBusqueda: Boolean = false
+)
+
 object IrisModelSelector {
 
-    // Modelos activos 2026 con mayor cuota gratuita y menor latencia:
-    // gemini-3.5-flash-lite -> conversación general y tareas ligeras
-    // gemini-3.1-flash-lite -> alterno ligero de alta cuota
-    // gemini-3.8-flash      -> razonamiento complejo / código
-    // gemini-3.5-flash      -> alterno complejo
+    // Modelos activos con cuota gratuita (cuenta de Google AI Studio). RPM · TPM · RPD:
+    //   gemini-decision-1      200 RPM · 50K TPM  · 10.000 RPD  (enrutador, 0 tokens de salida)
+    //   gemini-3.5-flash-lite   15 RPM · 250K TPM · 500 RPD     (conversación general)
+    //   gemini-3.1-flash-lite   15 RPM · 250K TPM · 500 RPD     (respaldo rápido)
+    //   gemini-4-hydrogen        5 RPM · 250K TPM · 20 RPD      (razonamiento avanzado)
+    //   gemini-3.8-flash         5 RPM · 250K TPM · 20 RPD      (razonamiento avanzado / código)
+    //   gemini-3.6-flash         5 RPM · 250K TPM · 20 RPD      (respaldo avanzado)
+    //   gemini-2.5-flash-lite   10 RPM · 250K TPM · 20 RPD      (ÚNICO con búsqueda web de Google)
+    //   gemma-4-26b-a4b-it      30 RPM · 16K TPM  · 14.400 RPD  (respaldo masivo)
+    //   gemma-4-31b-it          30 RPM · 16K TPM  · 14.400 RPD  (respaldo masivo, tareas complejas)
+    const val MODELO_DECISION = "gemini-decision-1"
+    const val MODELO_AUTO = "auto"
+
     const val MODELO_GENERAL = "gemini-3.5-flash-lite"
     const val MODELO_LIGERO = "gemini-3.5-flash-lite"
     const val MODELO_LIGERO_ALTERNO = "gemini-3.1-flash-lite"
     const val MODELO_AVANZADO = "gemini-3.8-flash"
-    const val MODELO_AVANZADO_ALTERNO = "gemini-3.5-flash"
+    const val MODELO_AVANZADO_ALTERNO = "gemini-4-hydrogen"
+    const val MODELO_AVANZADO_RESPALDO = "gemini-3.6-flash"
+    const val MODELO_BUSQUEDA = "gemini-2.5-flash-lite"
+    const val MODELO_MASIVO = "gemma-4-26b-a4b-it"
+    const val MODELO_MASIVO_COMPLEJO = "gemma-4-31b-it"
 
+    /** Modelos de texto permitidos para `generateContent`. Nunca incluye modelos con cuota 0 / 0. */
     private val modelosPermitidos = setOf(
         MODELO_GENERAL,
-        MODELO_LIGERO,
         MODELO_LIGERO_ALTERNO,
         MODELO_AVANZADO,
         MODELO_AVANZADO_ALTERNO,
-        "gemini-3.6-flash"
+        MODELO_AVANZADO_RESPALDO,
+        MODELO_BUSQUEDA,
+        MODELO_MASIVO,
+        MODELO_MASIVO_COMPLEJO
     )
+
+    /** Cuota gratuita 0 / 0 en la cuenta: PROHIBIDO usarlos. */
+    val modelosSinCuota: Set<String> = setOf(
+        "gemini-2.5-flash",
+        "gemini-3.1-pro",
+        "gemini-2-flash",
+        "gemini-4-neon",
+        "gemini-4-carbon",
+        "gemini-4-argon"
+    )
+
+    // --- Enrutamiento con gemini-decision-1 -------------------------------------------------
+
+    /** Con menos confianza que esto se evita gastar los modelos de cuota escasa (20 RPD). */
+    const val UMBRAL_CONFIANZA_RUTA = 0.5
+
+    const val INSTRUCCION_DECISION =
+        "Clasifica lo que necesita el usuario en su último mensaje para elegir el modelo de IA adecuado."
+
+    /** Criterios de la pregunta `choice` enviada a `gemini-decision-1` (claves en minúsculas). */
+    val CRITERIOS_DECISION: Map<String, String> = linkedMapOf(
+        RutaNube.BUSQUEDA_ACTUAL.etiquetaDecision to
+            "Necesita datos actuales o en tiempo real de internet: noticias, resultados deportivos, " +
+            "precios o cotizaciones, clima, eventos o personas de actualidad.",
+        RutaNube.RAZONAMIENTO_COMPLEJO.etiquetaDecision to
+            "Programación, depuración, arquitectura de software, análisis profundo, comparativas " +
+            "técnicas o problemas de varios pasos.",
+        RutaNube.CONVERSACION_GENERAL.etiquetaDecision to
+            "Preguntas generales, redacción, resúmenes, traducciones, saludos o charla casual."
+    )
+
+    fun esModeloAutomatico(modelo: String): Boolean =
+        modelo == MODELO_AUTO || modelo == MODELO_DECISION
+
+    /** REGLA CRÍTICA: `google_search` solo existe (1.500 RPD) en gemini-2.5-flash-lite. */
+    fun admiteBusquedaWeb(modelo: String): Boolean = modelo == MODELO_BUSQUEDA
+
+    /** Cadena de modelos para una ruta. Sin permiso de búsqueda, la búsqueda actual pasa a charla general. */
+    fun candidatosNube(ruta: RutaNube, busquedaPermitida: Boolean): List<CandidatoNube> {
+        val rutaEfectiva =
+            if (ruta == RutaNube.BUSQUEDA_ACTUAL && !busquedaPermitida) RutaNube.CONVERSACION_GENERAL else ruta
+        return when (rutaEfectiva) {
+            RutaNube.BUSQUEDA_ACTUAL -> listOf(
+                CandidatoNube(MODELO_BUSQUEDA, conBusqueda = true),
+                CandidatoNube(MODELO_GENERAL),
+                CandidatoNube(MODELO_LIGERO_ALTERNO)
+            )
+            RutaNube.RAZONAMIENTO_COMPLEJO -> listOf(
+                CandidatoNube(MODELO_AVANZADO),
+                CandidatoNube(MODELO_AVANZADO_ALTERNO),
+                CandidatoNube(MODELO_AVANZADO_RESPALDO),
+                CandidatoNube(MODELO_MASIVO_COMPLEJO),
+                CandidatoNube(MODELO_GENERAL)
+            )
+            RutaNube.CONVERSACION_GENERAL -> listOf(
+                CandidatoNube(MODELO_GENERAL),
+                CandidatoNube(MODELO_LIGERO_ALTERNO),
+                CandidatoNube(MODELO_MASIVO)
+            )
+        }
+    }
+
+    /** Modelo elegido a mano: ese primero y, si falla, el resto de su cadena. */
+    fun candidatosParaModelo(modelo: String, busquedaPermitida: Boolean): List<CandidatoNube> {
+        val cadena = when {
+            modelo == MODELO_BUSQUEDA -> candidatosNube(RutaNube.BUSQUEDA_ACTUAL, busquedaPermitida = true)
+            modelo in setOf(MODELO_AVANZADO, MODELO_AVANZADO_ALTERNO, MODELO_AVANZADO_RESPALDO, MODELO_MASIVO_COMPLEJO) ->
+                candidatosNube(RutaNube.RAZONAMIENTO_COMPLEJO, busquedaPermitida)
+            else -> candidatosNube(RutaNube.CONVERSACION_GENERAL, busquedaPermitida)
+        }
+        val propio = cadena.firstOrNull { it.modelo == modelo } ?: CandidatoNube(modelo)
+        val resto = cadena.filter { it.modelo != modelo }
+        return (listOf(propio) + resto).map {
+            it.copy(conBusqueda = it.conBusqueda && busquedaPermitida && admiteBusquedaWeb(it.modelo))
+        }
+    }
+
+    /** Clasificación local de respaldo cuando `gemini-decision-1` no responde. */
+    fun clasificarLocal(pregunta: String): RutaNube = when {
+        requiereTiempoReal(pregunta) -> RutaNube.BUSQUEDA_ACTUAL
+        seleccionar(pregunta).categoria == CategoriaTarea.COMPLEJA -> RutaNube.RAZONAMIENTO_COMPLEJO
+        else -> RutaNube.CONVERSACION_GENERAL
+    }
 
     private const val MAX_CARACTERES_TAREA_LIGERA = 1_500
 
@@ -145,6 +261,7 @@ object IrisModelSelector {
     fun requiereTiempoReal(pregunta: String): Boolean =
         tiempoReal.containsMatchIn(normalizar(pregunta))
 
+    /** Modelo de texto con cuota gratuita activa. Los de cuota 0 / 0 y "auto" devuelven false. */
     fun esModeloPermitido(modelo: String): Boolean =
-        modelo in modelosPermitidos
+        modelo in modelosPermitidos && modelo !in modelosSinCuota
 }
