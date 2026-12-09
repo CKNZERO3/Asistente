@@ -31,6 +31,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 
+// --- Estado de descarga de modelos locales ---
+
 data class EstadoDescargaModelo(
     val descargando: Boolean = false,
     val progreso: Int = 0,
@@ -39,11 +41,8 @@ data class EstadoDescargaModelo(
     val error: String? = null
 )
 
-/**
- * IA que corre en el propio teléfono (LiteRT-LM, procesador). Se encarga de las tareas ligeras
- * para no gastar la cuota de Gemini y recibe contexto compacto de [MemoriaLocal] e instrucciones
- * personalizadas del usuario para conocerlo sin conexión.
- */
+// --- Motor de inferencia, descarga e importación local LiteRT-LM ---
+
 class ModeloLocal(context: Context) {
 
     private val appContext = context.applicationContext
@@ -71,8 +70,11 @@ class ModeloLocal(context: Context) {
         File(carpeta, "$NOMBRE_ARCHIVO.part").delete()
     }
 
-    /** Descarga un archivo .litertlm desde una URL directa con progreso y reanudación HTTP Range. */
-    fun iniciarDescarga(urlRaw: String, perfil: PerfilModeloLocal) {
+    fun iniciarDescarga(
+        urlRaw: String,
+        perfil: PerfilModeloLocal,
+        nombreModelo: String = perfil.titulo
+    ) {
         val url = urlRaw.trim()
         if (url.isEmpty()) return
 
@@ -81,7 +83,7 @@ class ModeloLocal(context: Context) {
             _estadoDescarga.value = EstadoDescargaModelo(
                 descargando = true,
                 progreso = 0,
-                perfilNombre = perfil.titulo,
+                perfilNombre = nombreModelo,
                 completado = false,
                 error = null
             )
@@ -94,6 +96,9 @@ class ModeloLocal(context: Context) {
                 conexion = abrirConexionConRedirecciones(url, yaDescargado)
 
                 val codigo = conexion.responseCode
+                if (codigo == HttpURLConnection.HTTP_UNAUTHORIZED || codigo == HttpURLConnection.HTTP_FORBIDDEN) {
+                    error("Este repositorio requiere aceptar licencia en Hugging Face. Usa un enlace mirror directo o elige un modelo Gemma.")
+                }
                 if (codigo !in 200..299 && codigo != HttpURLConnection.HTTP_PARTIAL) {
                     error("El servidor respondió HTTP $codigo.")
                 }
@@ -159,7 +164,7 @@ class ModeloLocal(context: Context) {
                 _estadoDescarga.value = EstadoDescargaModelo(
                     descargando = false,
                     progreso = 100,
-                    perfilNombre = perfil.titulo,
+                    perfilNombre = nombreModelo,
                     completado = true,
                     error = null
                 )
@@ -169,7 +174,7 @@ class ModeloLocal(context: Context) {
                 _estadoDescarga.value = EstadoDescargaModelo(
                     descargando = false,
                     progreso = 0,
-                    perfilNombre = perfil.titulo,
+                    perfilNombre = nombreModelo,
                     completado = false,
                     error = e.message ?: "No se pudo completar la descarga."
                 )
@@ -212,7 +217,6 @@ class ModeloLocal(context: Context) {
         error("Demasiadas redirecciones al descargar el modelo.")
     }
 
-    /** Copia el modelo elegido por el usuario a almacenamiento privado de la app. */
     suspend fun importar(uri: Uri, tamanoDeclarado: Long?): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             if (tamanoDeclarado != null && tamanoDeclarado < TAMANO_MINIMO) {
@@ -241,7 +245,6 @@ class ModeloLocal(context: Context) {
         }
     }
 
-    /** Genera una respuesta con el modelo local. Falla (sin lanzar) si no está instalado. */
     suspend fun generar(
         instruccionSistema: String,
         pregunta: String,
@@ -270,10 +273,8 @@ class ModeloLocal(context: Context) {
             }
         }
 
-    /** True si el motor LiteRT-LM ya está cargado en RAM (evita arranque en frío). */
     fun estaCargadoEnMemoria(): Boolean = motorCargado != null
 
-    /** Inferencia ultracorta de 2 tokens para clasificación binaria (0 o 1). */
     suspend fun inferirDosTokens(prompt: String): String =
         withContext(Dispatchers.Default) {
             val motor = motorCargado ?: return@withContext ""
@@ -351,12 +352,12 @@ class ModeloLocal(context: Context) {
     }
 }
 
-/** Instrucción base de sistema para el modelo local. */
+// --- Instrucción base de sistema para inferencia offline ---
+
 const val INSTRUCCION_LOCAL =
     "Eres Iris, una asistente en español. Responde de forma breve, clara y directa. " +
         "Si no sabes algo, dilo; no inventes datos."
 
-/** Combina la instrucción base con las reglas personalizadas y el resumen de la memoria local. */
 fun construirInstruccionLocal(
     contextoUsuario: String,
     instruccionesPersonalizadas: String = ""
