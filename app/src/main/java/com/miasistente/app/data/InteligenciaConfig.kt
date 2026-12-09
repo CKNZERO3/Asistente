@@ -644,7 +644,7 @@ class InteligenciaConfig(context: Context) {
             val activas = reglas.filter { it.activa && it.instruccion.isNotBlank() }
             if (activas.isEmpty()) return ""
             return activas.joinToString("\n") { regla ->
-                "- [${regla.titulo}]:${regla.instruccion}"
+                "- [${regla.titulo}]: ${regla.instruccion}"
             }
         }
 
