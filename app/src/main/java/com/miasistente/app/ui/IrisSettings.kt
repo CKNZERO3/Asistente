@@ -2143,7 +2143,7 @@ private fun NotebookAttachmentThumb(
                     .border(1.dp, Color(0xFFD3D3D3), shape)
                     .padding(6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalAlignment = Arrangement.Center
+                verticalArrangement = Arrangement.Center
             ) {
                 Icon(Icons.Default.InsertDriveFile, contentDescription = null, tint = Color(0xFF555555))
                 Text(
