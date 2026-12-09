@@ -10,6 +10,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -127,27 +129,33 @@ private fun leerRotacion(context: Context, uri: Uri): Int {
 /** Previsualización dentro de la burbuja: miniatura para imágenes, tarjeta interactiva para otros archivos. */
 @Composable
 internal fun AttachmentPreview(attachment: ChatAttachment, onAccent: Boolean) {
+    val palette = LocalIrisPalette.current
     if (attachment.isImage) {
         val result = rememberUriBitmap(attachment.uri, 720)
-        val shape = RoundedCornerShape(16.dp)
+        val shape = RoundedCornerShape(15.dp)
+        val borderColor = if (onAccent) Color.White.copy(alpha = 0.24f) else palette.outline
         val bitmap = result.bitmap
         when {
             bitmap != null -> Image(
                 bitmap = bitmap,
                 contentDescription = attachment.name,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.size(width = 220.dp, height = 180.dp).clip(shape)
+                modifier = Modifier
+                    .size(width = 224.dp, height = 182.dp)
+                    .clip(shape)
+                    .border(1.dp, borderColor, shape)
             )
             !result.done -> Box(
                 modifier = Modifier
-                    .size(width = 220.dp, height = 180.dp)
+                    .size(width = 224.dp, height = 182.dp)
                     .clip(shape)
-                    .background(Color.White.copy(alpha = 0.15f)),
+                    .background(if (onAccent) Color.White.copy(alpha = 0.14f) else palette.surfaceElevated)
+                    .border(1.dp, borderColor, shape),
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator(
                     strokeWidth = 2.dp,
-                    color = Color.White,
+                    color = if (onAccent) Color.White else palette.accent,
                     modifier = Modifier.size(24.dp)
                 )
             }
@@ -163,33 +171,38 @@ private fun FileCard(attachment: ChatAttachment, onAccent: Boolean) {
     val context = LocalContext.current
     val palette = LocalIrisPalette.current
     val textColor = if (onAccent) Color.White else palette.text
-    val subColor = if (onAccent) Color.White.copy(alpha = 0.75f) else palette.muted
+    val subColor = if (onAccent) Color.White.copy(alpha = 0.78f) else palette.muted
+    val containerColor = if (onAccent) Color.White.copy(alpha = 0.14f) else palette.surfaceElevated.copy(alpha = 0.75f)
+    val borderColor = if (onAccent) Color.White.copy(alpha = 0.20f) else palette.outline
     val tipo = attachment.name.substringAfterLast('.', "").uppercase().ifBlank { "ARCHIVO" }
     val detalle = listOfNotNull(tipo, attachment.sizeBytes?.let(::formatearTamano)).joinToString(" · ")
+    val cardShape = RoundedCornerShape(13.dp)
 
     Row(
         modifier = Modifier
-            .widthIn(max = 260.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .widthIn(max = 264.dp)
+            .clip(cardShape)
+            .background(containerColor)
+            .border(1.dp, borderColor, cardShape)
             .clickable(role = Role.Button, onClickLabel = "Abrir archivo") {
                 abrirArchivoAdjunto(context, attachment)
             }
-            .padding(horizontal = 4.dp, vertical = 2.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Start
     ) {
         Box(
             modifier = Modifier
-                .size(42.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(if (onAccent) Color.White.copy(alpha = 0.2f) else palette.accent.copy(alpha = 0.18f)),
+                .size(40.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(if (onAccent) Color.White.copy(alpha = 0.22f) else palette.neonBlue.copy(alpha = 0.18f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 Icons.Default.InsertDriveFile,
                 contentDescription = null,
                 tint = if (onAccent) Color.White else palette.accent,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(20.dp)
             )
         }
         Spacer(Modifier.width(10.dp))
@@ -197,7 +210,8 @@ private fun FileCard(attachment: ChatAttachment, onAccent: Boolean) {
             Text(
                 attachment.name,
                 color = textColor,
-                fontSize = 14.sp,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
