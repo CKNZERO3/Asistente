@@ -1,3 +1,4 @@
+// Ruta: app/src/main/java/com/miasistente/app/ui/IrisSettings.kt
 package com.miasistente.app.ui
 
 import android.content.Context
@@ -33,7 +34,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,6 +73,7 @@ import com.miasistente.app.BuildConfig
 import com.miasistente.app.actualizaciones.ActualizadorIris
 import com.miasistente.app.actualizaciones.InfoActualizacion
 import com.miasistente.app.comandos.ModeloLocal
+import com.miasistente.app.data.Ajustes
 import com.miasistente.app.data.CatalogoModelosLocales
 import com.miasistente.app.data.HardwareDispositivo
 import com.miasistente.app.data.InteligenciaConfig
@@ -248,7 +249,10 @@ private fun MainSettingsContent(
                 ) {
                     Icon(Icons.Outlined.DarkMode, null, tint = p.text, modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(16.dp))
-                    Text("Tema y apariencia", color = p.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                    Column(Modifier.weight(1f)) {
+                        Text("Tema y apariencia", color = p.text, fontSize = 16.sp)
+                        Text("Modo oscuro, AMOLED y fondos del chat", color = p.muted, fontSize = 13.sp)
+                    }
                     Icon(Icons.Default.ChevronRight, null, tint = p.muted)
                 }
 
@@ -729,7 +733,7 @@ fun IntelligencePage(
     }
 }
 
-// --- Tema, apariencia y fondos ---
+// --- Tema, apariencia y 10 fondos + imagen personalizada ---
 
 @Composable
 fun DraggableThemeSwitch(
@@ -844,6 +848,7 @@ fun ThemeSubmenuPage(
     val p = LocalIrisPalette.current
     val context = LocalContext.current
     val systemIsDark = isSystemInDarkTheme()
+    val ajustes = remember(context) { Ajustes(context) }
     val prefs = remember {
         context.getSharedPreferences("iris_settings_prefs", Context.MODE_PRIVATE)
     }
@@ -851,13 +856,37 @@ fun ThemeSubmenuPage(
         mutableStateOf(prefs.getBoolean("follow_system_theme", false))
     }
     var selectedWallpaper by rememberSaveable {
-        mutableStateOf(prefs.getInt("chat_wallpaper_index", 0))
+        mutableIntStateOf(ajustes.fondoChatPreset)
+    }
+    var customWallpaperUri by rememberSaveable {
+        mutableStateOf(ajustes.fondoChatUri)
     }
 
-    LaunchedEffect(followSystem, selectedWallpaper) {
+    val wallpaperPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val persisted = runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }.isSuccess
+
+            val finalUriString = if (persisted) {
+                uri.toString()
+            } else {
+                copiarFondoLocalSeguro(context, uri) ?: uri.toString()
+            }
+
+            customWallpaperUri = finalUriString
+            ajustes.fondoChatUri = finalUriString
+        }
+    }
+
+    LaunchedEffect(followSystem) {
         prefs.edit()
             .putBoolean("follow_system_theme", followSystem)
-            .putInt("chat_wallpaper_index", selectedWallpaper)
             .apply()
     }
 
@@ -979,62 +1008,227 @@ fun ThemeSubmenuPage(
                 }
             }
 
-            SettingsSection("Fondos clásicos del chat")
-            val wallpapers = listOf(
-                "Animado (Por defecto)" to Color(0xFF080C21),
-                "Nebulosa" to Color(0xFF17112C),
-                "Grafito" to Color(0xFF1E1E2E),
-                "Iris Claro" to Color(0xFFF8F6FF),
-                "Lavanda" to Color(0xFFECE6FA),
-                "Perla" to Color(0xFFE5E5EA)
-            )
-
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(340.dp)
-            ) {
-                itemsIndexed(wallpapers) { idx, (label, bgColor) ->
-                    val isSelected = selectedWallpaper == idx
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            SettingsSection("Imagen personalizada del chat")
+            SettingsCard {
+                val customPreview = rememberUriBitmap(customWallpaperUri, 420).bitmap
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (customWallpaperUri != null) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .aspectRatio(0.72f)
+                                .height(116.dp)
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(bgColor)
-                                .border(
-                                    width = if (isSelected) 2.dp else 1.dp,
-                                    color = if (isSelected) p.accent else p.outline,
-                                    shape = RoundedCornerShape(16.dp)
-                                )
-                                .clickable { selectedWallpaper = idx },
-                            contentAlignment = Alignment.BottomEnd
+                                .border(2.dp, p.accent, RoundedCornerShape(16.dp))
                         ) {
-                            if (isSelected) {
+                            if (customPreview != null) {
+                                Image(
+                                    bitmap = customPreview,
+                                    contentDescription = "Fondo personalizado activo",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
                                 Box(
                                     modifier = Modifier
-                                        .padding(8.dp)
-                                        .size(22.dp)
-                                        .clip(CircleShape)
-                                        .background(p.accent),
+                                        .fillMaxSize()
+                                        .background(p.surfaceElevated),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                    Text("Imagen personalizada activa", color = p.text, fontSize = 13.sp)
                                 }
                             }
+                            Row(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(10.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.68f))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.CheckCircle, null, tint = Color(0xFF84E9A5), modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Fondo propio aplicado", color = Color.White, fontSize = 11.sp)
+                            }
                         }
-                        Spacer(Modifier.height(6.dp))
-                        Text(label, color = if (isSelected) p.text else p.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = { wallpaperPicker.launch(arrayOf("image/*")) },
+                            colors = ButtonDefaults.buttonColors(containerColor = p.accent),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (customWallpaperUri != null) "Cambiar imagen" else "Elegir desde galería",
+                                color = Color.White,
+                                fontSize = 13.5.sp
+                            )
+                        }
+
+                        if (customWallpaperUri != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    customWallpaperUri = null
+                                    ajustes.fondoChatUri = null
+                                },
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Text("Quitar", color = p.text, fontSize = 13.5.sp)
+                            }
+                        }
                     }
                 }
             }
+
+            SettingsSection("Fondos preestablecidos (10)")
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                IrisChatWallpapers.chunked(2).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        rowItems.forEach { wallpaper ->
+                            val isSelected = customWallpaperUri == null && selectedWallpaper == wallpaper.id
+                            WallpaperPresetCard(
+                                wallpaper = wallpaper,
+                                isSelected = isSelected,
+                                darkTheme = darkTheme,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    customWallpaperUri = null
+                                    selectedWallpaper = wallpaper.id
+                                    ajustes.fondoChatPreset = wallpaper.id
+                                    if (wallpaper.id == 3 && darkTheme && !amoledMode) {
+                                        onAmoledChange(true)
+                                    } else if (wallpaper.id != 3 && amoledMode) {
+                                        onAmoledChange(false)
+                                    }
+                                }
+                            )
+                        }
+                        if (rowItems.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(28.dp))
         }
     }
 }
+
+@Composable
+private fun WallpaperPresetCard(
+    wallpaper: IrisChatWallpaper,
+    isSelected: Boolean,
+    darkTheme: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val p = LocalIrisPalette.current
+    val shape = RoundedCornerShape(18.dp)
+
+    Column(modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(104.dp)
+                .clip(shape)
+                .border(
+                    width = if (isSelected) 2.dp else 1.dp,
+                    color = if (isSelected) p.accent else p.outline,
+                    shape = shape
+                )
+                .clickable(onClick = onClick)
+        ) {
+            IrisPresetWallpaperCanvas(
+                presetIndex = wallpaper.id,
+                darkTheme = darkTheme,
+                modifier = Modifier.fillMaxSize()
+            )
+
+            // Mini vista previa de burbujas de chat dentro de la tarjeta
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(horizontal = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(62.dp)
+                        .height(12.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(p.assistantBubble.copy(alpha = 0.92f))
+                        .border(0.5.dp, p.outline, RoundedCornerShape(6.dp))
+                )
+                Box(
+                    modifier = Modifier
+                        .padding(start = 22.dp)
+                        .width(54.dp)
+                        .height(12.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(p.userBubbleBrush)
+                )
+            }
+
+            if (isSelected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(p.accent),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                }
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = wallpaper.name,
+            color = if (isSelected) p.text else p.muted,
+            fontSize = 13.sp,
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = wallpaper.subtitle,
+            color = p.muted.copy(alpha = 0.8f),
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+private fun copiarFondoLocalSeguro(context: Context, sourceUri: Uri): String? =
+    runCatching {
+        val dir = File(context.filesDir, "iris_wallpapers").apply { mkdirs() }
+        val dest = File(dir, "custom_chat_bg.img")
+        context.contentResolver.openInputStream(sourceUri)?.use { input ->
+            dest.outputStream().use { output -> input.copyTo(output) }
+        }
+        if (dest.exists() && dest.length() > 0L) Uri.fromFile(dest).toString() else null
+    }.getOrNull()
 
 // --- Submenús de notificaciones, voz, multimedia y dispositivos ---
 
@@ -1333,16 +1527,16 @@ fun NotebookMockupPage(onBack: () -> Unit) {
                     Box(
                         modifier = Modifier
                             .aspectRatio(0.7f)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .background(Color(0xFFE2E0D8))
-                            .border(1.dp, p.outline, RoundedCornerShape(12.dp))
+                            .border(1.dp, p.outline, RoundedCornerShape(14.dp))
                             .clickable { openedNoteId = note.id }
                     ) {
                         Box(
                             Modifier
                                 .fillMaxHeight()
                                 .width(24.dp)
-                                .background(Color(0xFF333333))
+                                .background(Color(0xFF232234))
                                 .align(Alignment.CenterStart)
                         )
                         Column(
@@ -1950,7 +2144,7 @@ private fun NotebookAttachmentThumb(
                     .border(1.dp, Color(0xFFD3D3D3), shape)
                     .padding(6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+                verticalAlignment = Arrangement.Center
             ) {
                 Icon(Icons.Default.InsertDriveFile, contentDescription = null, tint = Color(0xFF555555))
                 Text(
@@ -2029,9 +2223,9 @@ fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, p.outline, RoundedCornerShape(20.dp)),
+            .clip(RoundedCornerShape(22.dp))
+            .background(p.card)
+            .border(1.dp, p.outline, RoundedCornerShape(22.dp)),
         content = content
     )
 }
@@ -2147,7 +2341,7 @@ fun SettingsSaveButton(title: String, onClick: () -> Unit) {
             .fillMaxWidth()
             .padding(16.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(p.accent)
+            .background(p.userBubbleBrush)
             .clickable(onClick = onClick)
             .padding(vertical = 16.dp),
         contentAlignment = Alignment.Center
