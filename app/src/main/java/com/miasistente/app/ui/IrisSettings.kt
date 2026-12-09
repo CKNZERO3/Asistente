@@ -1,4 +1,3 @@
-// Ruta: app/src/main/java/com/miasistente/app/ui/IrisSettings.kt
 package com.miasistente.app.ui
 
 import android.content.Context
