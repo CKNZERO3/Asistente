@@ -73,10 +73,10 @@ import com.miasistente.app.BuildConfig
 import com.miasistente.app.actualizaciones.ActualizadorIris
 import com.miasistente.app.actualizaciones.InfoActualizacion
 import com.miasistente.app.comandos.ModeloLocal
+import com.miasistente.app.data.CatalogoModelosLocales
 import com.miasistente.app.data.HardwareDispositivo
 import com.miasistente.app.data.InteligenciaConfig
 import com.miasistente.app.data.ModoEjecucionLocal
-import com.miasistente.app.data.PerfilModeloLocal
 import com.miasistente.app.memoria.ClasificadorCuadernos
 import com.miasistente.app.memoria.Cuaderno
 import com.miasistente.app.memoria.MemoriaLocal
@@ -86,6 +86,8 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+// --- Navegación principal de configuración ---
 
 @Composable
 fun IrisSettingsScreen(
@@ -185,6 +187,8 @@ fun IrisSettingsScreen(
     }
 }
 
+// --- Menú principal de ajustes y actualizaciones ---
+
 @Composable
 private fun MainSettingsContent(
     darkTheme: Boolean,
@@ -230,7 +234,7 @@ private fun MainSettingsContent(
                 SettingsDivider()
                 SettingsItem(
                     "Inteligencia personalizada",
-                    "Hardware, perfil local (.litertlm) y modo híbrido",
+                    "Hardware, modelos locales (.litertlm) y modo híbrido",
                     Icons.Outlined.AutoAwesome
                 ) { onNavigate("intelligence") }
                 SettingsDivider()
@@ -293,7 +297,7 @@ private fun MainSettingsContent(
                 SettingsDivider()
                 SettingsItem(
                     "Importar modelo de IA local",
-                    "Archivo .litertlm (p. ej. Gemma 3 1B). Resume y responde tareas ligeras sin gastar cuota de Gemini.",
+                    "Archivo .litertlm (p. ej. Gemma 3, 3n, 4 o Llama 3.2). Responde sin gastar cuota.",
                     Icons.Outlined.UploadFile
                 ) { onAction("import_model") }
             }
@@ -467,6 +471,8 @@ private fun DialogoActualizacionManual(
     }
 }
 
+// --- Página de inteligencia personalizada y descarga directa de modelos ---
+
 @Composable
 fun IntelligencePage(
     onImportModel: () -> Unit,
@@ -478,11 +484,19 @@ fun IntelligencePage(
     val modeloLocal = remember { ModeloLocal(context) }
     val hardware = remember { HardwareDispositivo.inspeccionar(context) }
 
-    var perfilSeleccionado by remember { mutableStateOf(config.perfilModeloLocal) }
-    var modoEjecucion by remember { mutableStateOf(config.modoEjecucionLocal) }
-    var urlPersonalizada by remember(perfilSeleccionado) {
-        mutableStateOf(config.urlModeloPerfil(perfilSeleccionado))
+    val catalogo = remember { CatalogoModelosLocales.modelos }
+    val modeloRecomendado = remember(hardware) { CatalogoModelosLocales.recomendadoPara(hardware) }
+    var modeloElegido by remember {
+        mutableStateOf(
+            CatalogoModelosLocales.porId(config.modeloCatalogoId) ?: modeloRecomendado
+        )
     }
+    var perfilSeleccionado by remember { mutableStateOf(modeloElegido.perfilRequerido) }
+    var modoEjecucion by remember { mutableStateOf(config.modoEjecucionLocal) }
+    var urlPersonalizada by remember(modeloElegido) {
+        mutableStateOf(config.urlModeloCatalogo(modeloElegido))
+    }
+    var mostrarUrlManual by remember { mutableStateOf(false) }
     var modeloInstalado by remember { mutableStateOf(modeloLocal.disponible()) }
     val descarga by ModeloLocal.estadoDescarga.collectAsState()
 
@@ -543,8 +557,6 @@ fun IntelligencePage(
                             color = p.muted,
                             fontSize = 12.sp
                         )
-                    }
-                    if (modeloInstalado) {
                         TextButton(
                             onClick = {
                                 modeloLocal.eliminar()
@@ -558,21 +570,27 @@ fun IntelligencePage(
                 }
             }
 
-            SettingsSection("Perfil de IA local (.litertlm)")
+            SettingsSection("Modelos disponibles para tu equipo")
             SettingsCard {
-                PerfilModeloLocal.entries.forEachIndexed { idx, perfil ->
-                    val compatible = hardware.esCompatible(perfil)
-                    val esRecomendado = hardware.perfilRecomendado == perfil
-                    val titulo = if (esRecomendado) "${perfil.titulo} · Recomendado" else perfil.titulo
-                    val subtitulo = hardware.motivoIncompatibilidad(perfil)
-                        ?: "${perfil.modeloSugerido} — ${perfil.descripcion}"
+                catalogo.forEachIndexed { idx, item ->
+                    val compatible = hardware.esCompatible(item.perfilRequerido)
+                    val esRecomendado = item.id == modeloRecomendado.id
+                    val motivoBloqueo = hardware.motivoIncompatibilidad(item.perfilRequerido)
+                    val titulo = buildString {
+                        append("${item.nombre} · ${item.tamanoTexto}")
+                        if (esRecomendado) append(" · Recomendado")
+                    }
+                    val subtitulo = motivoBloqueo ?: item.descripcion
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable(enabled = compatible) {
-                                perfilSeleccionado = perfil
-                                config.perfilModeloLocal = perfil
+                                modeloElegido = item
+                                perfilSeleccionado = item.perfilRequerido
+                                config.perfilModeloLocal = item.perfilRequerido
+                                config.modeloCatalogoId = item.id
+                                urlPersonalizada = config.urlModeloCatalogo(item)
                             }
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -582,7 +600,7 @@ fun IntelligencePage(
                                 text = titulo,
                                 color = if (compatible) p.text else p.muted,
                                 fontSize = 15.sp,
-                                fontWeight = if (esRecomendado) FontWeight.SemiBold else FontWeight.Normal
+                                fontWeight = if (esRecomendado || modeloElegido.id == item.id) FontWeight.SemiBold else FontWeight.Normal
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
@@ -592,12 +610,15 @@ fun IntelligencePage(
                             )
                         }
                         RadioButton(
-                            selected = perfilSeleccionado == perfil,
+                            selected = modeloElegido.id == item.id,
                             enabled = compatible,
                             onClick = if (compatible) {
                                 {
-                                    perfilSeleccionado = perfil
-                                    config.perfilModeloLocal = perfil
+                                    modeloElegido = item
+                                    perfilSeleccionado = item.perfilRequerido
+                                    config.perfilModeloLocal = item.perfilRequerido
+                                    config.modeloCatalogoId = item.id
+                                    urlPersonalizada = config.urlModeloCatalogo(item)
                                 }
                             } else null,
                             colors = RadioButtonDefaults.colors(
@@ -606,25 +627,13 @@ fun IntelligencePage(
                             )
                         )
                     }
-                    if (idx < PerfilModeloLocal.entries.lastIndex) SettingsDivider()
+                    if (idx < catalogo.lastIndex) SettingsDivider()
                 }
             }
 
-            SettingsSection("Descarga o importación del modelo")
+            SettingsSection("Instalar modelo seleccionado")
             SettingsCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = urlPersonalizada,
-                        onValueChange = {
-                            urlPersonalizada = it
-                            config.guardarUrlModeloPerfil(perfilSeleccionado, it)
-                        },
-                        singleLine = true,
-                        label = { Text("URL directa del archivo .litertlm") },
-                        placeholder = { Text("https://.../modelo.litertlm") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
                     if (descarga.descargando) {
                         LinearProgressIndicator(
                             progress = { descarga.progreso / 100f },
@@ -651,21 +660,17 @@ fun IntelligencePage(
                         }
                         Button(
                             onClick = {
-                                val url = urlPersonalizada.trim()
-                                if (url.isBlank()) {
-                                    Toast.makeText(
-                                        context,
-                                        "Pega una URL directa o importa un archivo .litertlm desde tu teléfono",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                } else {
-                                    modeloLocal.iniciarDescarga(url, perfilSeleccionado)
-                                }
+                                val urlFinal = urlPersonalizada.trim().ifBlank { modeloElegido.urlDirecta }
+                                modeloLocal.iniciarDescarga(
+                                    urlRaw = urlFinal,
+                                    perfil = modeloElegido.perfilRequerido,
+                                    nombreModelo = modeloElegido.nombre
+                                )
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = p.accent),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Descargar ${perfilSeleccionado.modeloSugerido}", color = Color.White)
+                            Text("Descargar ${modeloElegido.nombre} (${modeloElegido.tamanoTexto})", color = Color.White)
                         }
                     }
 
@@ -676,6 +681,31 @@ fun IntelligencePage(
                         Icon(Icons.Outlined.UploadFile, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text("Importar archivo .litertlm del teléfono")
+                    }
+
+                    TextButton(
+                        onClick = { mostrarUrlManual = !mostrarUrlManual },
+                        contentPadding = PaddingValues(0.dp)
+                    ) {
+                        Text(
+                            text = if (mostrarUrlManual) "Ocultar enlace avanzado" else "Usar URL personalizada o mirror propio",
+                            color = p.muted,
+                            fontSize = 12.sp
+                        )
+                    }
+
+                    if (mostrarUrlManual) {
+                        OutlinedTextField(
+                            value = urlPersonalizada,
+                            onValueChange = {
+                                urlPersonalizada = it
+                                config.guardarUrlModeloCatalogo(modeloElegido, it)
+                            },
+                            singleLine = true,
+                            label = { Text("URL directa del archivo .litertlm") },
+                            placeholder = { Text("https://.../modelo.litertlm") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }
@@ -698,6 +728,8 @@ fun IntelligencePage(
         }
     }
 }
+
+// --- Tema, apariencia y fondos ---
 
 @Composable
 fun DraggableThemeSwitch(
@@ -1004,6 +1036,8 @@ fun ThemeSubmenuPage(
     }
 }
 
+// --- Submenús de notificaciones, voz, multimedia y dispositivos ---
+
 @Composable
 fun NotificationsPage(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -1156,6 +1190,8 @@ fun DevicesPage(onBack: () -> Unit) {
         }
     }
 }
+
+// --- Iris Notebook y cuadernos digitales ---
 
 data class NotebookEntry(
     val id: Int,
@@ -1947,6 +1983,8 @@ private fun NotebookAttachmentThumb(
         }
     }
 }
+
+// --- Componentes reutilizables de configuración ---
 
 @Composable
 fun SettingsTopBar(title: String, onBack: () -> Unit) {
