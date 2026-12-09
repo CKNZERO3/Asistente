@@ -145,9 +145,9 @@ fun AttachBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.background,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = p.muted) },
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        containerColor = if (p.isAmoled) Color(0xFF0A0A10) else MaterialTheme.colorScheme.background,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = p.muted.copy(alpha = 0.65f)) },
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         AnimatedContent(targetState = showMapSheet, label = "attach_or_map") { isMap ->
             if (isMap) {
@@ -163,18 +163,26 @@ fun AttachBottomSheet(
                             .fillMaxWidth()
                             .height(170.dp)
                             .clip(RoundedCornerShape(20.dp))
-                            .background(MaterialTheme.colorScheme.surface)
+                            .background(p.card)
                             .border(1.dp, p.outline, RoundedCornerShape(20.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                Icons.Default.Place,
-                                contentDescription = "Punto en el mapa",
-                                tint = p.accent,
-                                modifier = Modifier.size(44.dp)
-                            )
-                            Spacer(Modifier.height(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(p.neonBlue.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Default.Place,
+                                    contentDescription = "Punto en el mapa",
+                                    tint = p.accent,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
                             Text(
                                 text = "Comparte tu GPS o escribe una ubicación",
                                 color = p.muted,
@@ -225,9 +233,10 @@ fun AttachBottomSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp),
+                        shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = p.accent)
                     ) {
-                        Text("Compartir ubicación escrita", color = Color.White, fontSize = 15.sp)
+                        Text("Compartir ubicación escrita", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Spacer(Modifier.navigationBarsPadding())
                 }
@@ -244,34 +253,37 @@ fun AttachBottomSheet(
                             .padding(bottom = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        AttachBubble("Fotos", Icons.Outlined.Image, onPhotos)
-                        AttachBubble("Cámara", Icons.Outlined.PhotoCamera, onCamera)
-                        AttachBubble("Archivos", Icons.Outlined.AttachFile, onFiles)
-                        AttachBubble("Drive", Icons.Outlined.AddToDrive, onDrive)
-                        AttachBubble("Cuadernos", Icons.Outlined.Book, onNotebooks)
-                        AttachBubble("Mapa", Icons.Outlined.Map) {
+                        AttachBubble("Fotos", Icons.Outlined.Image, p.neonBlue, onPhotos)
+                        AttachBubble("Cámara", Icons.Outlined.PhotoCamera, p.accent, onCamera)
+                        AttachBubble("Archivos", Icons.Outlined.AttachFile, p.neonPurple, onFiles)
+                        AttachBubble("Drive", Icons.Outlined.AddToDrive, p.neonBlue, onDrive)
+                        AttachBubble("Cuadernos", Icons.Outlined.Book, p.accent, onNotebooks)
+                        AttachBubble("Mapa", Icons.Outlined.Map, p.neonPurple) {
                             showMapSheet = true
                         }
                     }
 
-                    val cardShape = RoundedCornerShape(20.dp)
+                    val cardShape = RoundedCornerShape(22.dp)
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(cardShape)
-                            .background(MaterialTheme.colorScheme.surface)
+                            .background(p.card)
                             .border(1.dp, p.outline, cardShape)
                             .padding(vertical = 4.dp)
                     ) {
                         AttachRowAction("Crea imágenes", "Visualiza y edita", Icons.Outlined.Image) {
                             onQuickAction("Crea una imagen de ")
                         }
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp), color = p.outline)
                         AttachRowAction("Crear videos", "Haz que las ideas cobren vida", Icons.Outlined.Videocam) {
                             onQuickAction("Crea un video de ")
                         }
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp), color = p.outline)
                         AttachRowAction("Crear música", "Crea pistas de audio", Icons.Outlined.MusicNote) {
                             onQuickAction("Crea una canción sobre ")
                         }
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp), color = p.outline)
                         AttachRowAction("Canvas", "Programa, escribe o crea diapositivas.", Icons.Outlined.AddBox) {
                             onQuickAction("Abre un canvas para ")
                         }
@@ -282,17 +294,18 @@ fun AttachBottomSheet(
                         text = "Subidos en Iris",
                         color = p.text,
                         fontSize = 14.sp,
-                        modifier = Modifier.padding(bottom = 8.dp)
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
                     )
 
                     if (savedPhotos.isEmpty()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(96.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.surface)
-                                .border(1.dp, p.outline, RoundedCornerShape(16.dp)),
+                                .height(92.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(p.card)
+                                .border(1.dp, p.outline, RoundedCornerShape(18.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -304,8 +317,8 @@ fun AttachBottomSheet(
                     } else {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(3),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(140.dp)
@@ -316,8 +329,9 @@ fun AttachBottomSheet(
                                 Box(
                                     modifier = Modifier
                                         .aspectRatio(1f)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(MaterialTheme.colorScheme.surface)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(p.card)
+                                        .border(1.dp, p.outline, RoundedCornerShape(10.dp))
                                         .clickable { onPhotoSelected(uri) }
                                 ) {
                                     bitmapResult.bitmap?.let { btm ->
@@ -340,7 +354,7 @@ fun AttachBottomSheet(
 }
 
 @Composable
-private fun AttachBubble(label: String, icon: ImageVector, onClick: () -> Unit) {
+private fun AttachBubble(label: String, icon: ImageVector, tintColor: Color, onClick: () -> Unit) {
     val p = LocalIrisPalette.current
     Column(
         modifier = Modifier
@@ -353,14 +367,14 @@ private fun AttachBubble(label: String, icon: ImageVector, onClick: () -> Unit) 
             modifier = Modifier
                 .size(56.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, p.outline, CircleShape),
+                .background(p.card)
+                .border(1.dp, tintColor.copy(alpha = 0.35f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = label, tint = p.text, modifier = Modifier.size(22.dp))
+            Icon(icon, contentDescription = label, tint = tintColor, modifier = Modifier.size(22.dp))
         }
         Spacer(Modifier.height(6.dp))
-        Text(label, color = p.text, fontSize = 12.sp)
+        Text(label, color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -371,14 +385,22 @@ private fun AttachRowAction(title: String, subtitle: String, icon: ImageVector, 
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+            .padding(horizontal = 18.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = p.text, modifier = Modifier.size(22.dp))
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(p.accent.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = p.accent, modifier = Modifier.size(20.dp))
+        }
         Spacer(Modifier.width(14.dp))
         Column {
-            Text(title, color = p.text, fontSize = 15.sp)
-            Text(subtitle, color = p.muted, fontSize = 13.sp)
+            Text(title, color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = p.muted, fontSize = 12.5.sp)
         }
     }
 }
