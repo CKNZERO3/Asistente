@@ -10,7 +10,8 @@ import org.json.JSONObject
 import java.util.Locale
 import java.util.UUID
 
-/** Perfiles adaptativos de modelos locales (.litertlm) según la capacidad del hardware. */
+// --- Perfiles de capacidad para modelos locales (.litertlm) ---
+
 enum class PerfilModeloLocal(
     val id: String,
     val titulo: String,
@@ -23,7 +24,7 @@ enum class PerfilModeloLocal(
     BASICO(
         id = "basico",
         titulo = "Básico Inteligente",
-        modeloSugerido = "Gemma 3 1B int4 (~550 MB)",
+        modeloSugerido = "Gemma 3 1B int4 (~555 MB)",
         descripcion = "Utilidades, notas, memoria local y enrutamiento rápido en gama de entrada.",
         ramTotalMinimaMb = 0L,
         ramDisponibleMinimaMb = 0L,
@@ -32,7 +33,7 @@ enum class PerfilModeloLocal(
     INTERMEDIO(
         id = "intermedio",
         titulo = "Intermedio Equilibrado",
-        modeloSugerido = "Gemma 3n E2B / Gemma 3 4B int4 (~1.8 GB)",
+        modeloSugerido = "Gemma 4 E2B / Gemma 3n E2B int4 (~1.8 GB)",
         descripcion = "Redacción fluida, resúmenes offline y comprensión contextual ampliada.",
         ramTotalMinimaMb = 5_000L,
         ramDisponibleMinimaMb = 1_800L,
@@ -41,7 +42,7 @@ enum class PerfilModeloLocal(
     AVANZADO(
         id = "avanzado",
         titulo = "Avanzado Pro",
-        modeloSugerido = "Gemma 3n E4B int4 (~3.5 GB)",
+        modeloSugerido = "Gemma 4 E4B / Gemma 3n E4B int4 (~3.5 GB)",
         descripcion = "Razonamiento profundo offline, documentos largos y tareas complejas.",
         ramTotalMinimaMb = 9_500L,
         ramDisponibleMinimaMb = 3_800L,
@@ -54,7 +55,99 @@ enum class PerfilModeloLocal(
     }
 }
 
-/** Resultado del diagnóstico de hardware y compatibilidad de modelos locales. */
+// --- Catálogo pre-enlazado de modelos locales (Gemma 3, 3n, 4 y Llama 3.2) ---
+
+data class ModeloLocalCatalogo(
+    val id: String,
+    val nombre: String,
+    val familia: String,
+    val tamanoTexto: String,
+    val perfilRequerido: PerfilModeloLocal,
+    val descripcion: String,
+    val urlDirecta: String,
+    val requiereTokenHf: Boolean = false
+)
+
+object CatalogoModelosLocales {
+    val modelos: List<ModeloLocalCatalogo> = listOf(
+        ModeloLocalCatalogo(
+            id = "gemma-3-1b-int4",
+            nombre = "Gemma 3 1B (int4)",
+            familia = "Gemma 3",
+            tamanoTexto = "~555 MB",
+            perfilRequerido = PerfilModeloLocal.BASICO,
+            descripcion = "Descarga directa · Ultraligero para 3-4 GB RAM, notas, memoria y respuestas rápidas.",
+            urlDirecta = "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/gemma3-1b-it-int4.litertlm"
+        ),
+        ModeloLocalCatalogo(
+            id = "llama-3.2-1b-int4",
+            nombre = "Llama 3.2 1B (int4)",
+            familia = "Llama 3.2",
+            tamanoTexto = "~720 MB",
+            perfilRequerido = PerfilModeloLocal.BASICO,
+            descripcion = "Alternativa ligera de Meta para 3-4 GB RAM (requiere mirror propio o licencia HF).",
+            urlDirecta = "https://huggingface.co/litert-community/Llama-3.2-1B-Instruct/resolve/main/Llama-3.2-1B-Instruct_multi-prefill-seq_q8_ekv1280.litertlm",
+            requiereTokenHf = true
+        ),
+        ModeloLocalCatalogo(
+            id = "gemma-4-e2b-int4",
+            nombre = "Gemma 4 E2B (int4)",
+            familia = "Gemma 4",
+            tamanoTexto = "~1.9 GB",
+            perfilRequerido = PerfilModeloLocal.INTERMEDIO,
+            descripcion = "Descarga directa · Nueva generación multimodal de Google optimizada para móvil.",
+            urlDirecta = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it-int4.litertlm"
+        ),
+        ModeloLocalCatalogo(
+            id = "gemma-3n-e2b-int4",
+            nombre = "Gemma 3n E2B (int4)",
+            familia = "Gemma 3n",
+            tamanoTexto = "~1.8 GB",
+            perfilRequerido = PerfilModeloLocal.INTERMEDIO,
+            descripcion = "Descarga directa · Excelente equilibrio en español, resúmenes y herramientas.",
+            urlDirecta = "https://huggingface.co/google/gemma-3n-E2B-it-litert-lm/resolve/main/gemma-3n-E2B-it-int4.litertlm"
+        ),
+        ModeloLocalCatalogo(
+            id = "llama-3.2-3b-int4",
+            nombre = "Llama 3.2 3B (int4)",
+            familia = "Llama 3.2",
+            tamanoTexto = "~1.9 GB",
+            perfilRequerido = PerfilModeloLocal.INTERMEDIO,
+            descripcion = "Buen seguimiento de instrucciones en 6-8 GB RAM (requiere mirror o licencia HF).",
+            urlDirecta = "https://huggingface.co/litert-community/Llama-3.2-3B-Instruct/resolve/main/Llama-3.2-3B-Instruct_multi-prefill-seq_q8_ekv1280.litertlm",
+            requiereTokenHf = true
+        ),
+        ModeloLocalCatalogo(
+            id = "gemma-4-e4b-int4",
+            nombre = "Gemma 4 E4B (int4)",
+            familia = "Gemma 4",
+            tamanoTexto = "~3.6 GB",
+            perfilRequerido = PerfilModeloLocal.AVANZADO,
+            descripcion = "Descarga directa · Máxima inteligencia y razonamiento offline de nueva generación.",
+            urlDirecta = "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it-int4.litertlm"
+        ),
+        ModeloLocalCatalogo(
+            id = "gemma-3n-e4b-int4",
+            nombre = "Gemma 3n E4B (int4)",
+            familia = "Gemma 3n",
+            tamanoTexto = "~3.5 GB",
+            perfilRequerido = PerfilModeloLocal.AVANZADO,
+            descripcion = "Descarga directa · Alta precisión offline para análisis de documentos largos.",
+            urlDirecta = "https://huggingface.co/google/gemma-3n-E4B-it-litert-lm/resolve/main/gemma-3n-E4B-it-int4.litertlm"
+        )
+    )
+
+    fun porId(id: String?): ModeloLocalCatalogo? =
+        modelos.firstOrNull { it.id == id }
+
+    fun recomendadoPara(diagnostico: DiagnosticoHardware): ModeloLocalCatalogo =
+        modelos.firstOrNull {
+            it.perfilRequerido == diagnostico.perfilRecomendado && !it.requiereTokenHf
+        } ?: modelos.first()
+}
+
+// --- Diagnóstico de hardware y compatibilidad ---
+
 data class DiagnosticoHardware(
     val ramTotalMb: Long,
     val ramDisponibleMb: Long,
@@ -84,18 +177,17 @@ data class DiagnosticoHardware(
     }
 }
 
-/** Inspecciona las capacidades reales del teléfono (RAM, CPU, SoC y almacenamiento). */
 object HardwareDispositivo {
 
     private val SOCS_LENTOS = setOf(
-        "hi6250",   // Kirin 650 / 655 / 658 / 659 (Huawei P Smart 2018, Mate 10 Lite, etc.)
+        "hi6250",
         "hi6210sft",
-        "msm8953",  // Snapdragon 625
-        "msm8937",  // Snapdragon 430
-        "sdm439",   // Snapdragon 439
-        "sdm450",   // Snapdragon 450
-        "mt6762",   // Helio P22 / G25
-        "mt6765",   // Helio P35 / G35
+        "msm8953",
+        "msm8937",
+        "sdm439",
+        "sdm450",
+        "mt6762",
+        "mt6765",
         "exynos7870",
         "exynos7884"
     )
@@ -172,7 +264,8 @@ object HardwareDispositivo {
     }
 }
 
-/** Proveedores de modelos de IA soportados por Iris. */
+// --- Proveedores de IA, modos de ejecución y destinos de notas ---
+
 enum class ProveedorIA(
     val id: String,
     val titulo: String,
@@ -234,7 +327,6 @@ enum class ProveedorIA(
     }
 }
 
-/** Estrategia de reparto entre modelo local (.litertlm) y nube. */
 enum class ModoEjecucionLocal(
     val id: String,
     val titulo: String,
@@ -261,7 +353,7 @@ enum class ModoEjecucionLocal(
             entries.firstOrNull { it.id == id } ?: HIBRIDO
     }
 }
-/** Preferencia de destino por defecto al guardar notas sin especificar lugar. */
+
 enum class DestinoNotasPredeterminado(
     val id: String,
     val titulo: String,
@@ -289,13 +381,14 @@ enum class DestinoNotasPredeterminado(
     }
 }
 
-/** Regla o instrucción personalizada en lista para moldear el comportamiento de Iris. */
 data class ReglaComportamiento(
     val id: String,
     val titulo: String,
     val instruccion: String,
     val activa: Boolean = true
 )
+
+// --- Almacenamiento de preferencias de inteligencia y catálogo local ---
 
 class InteligenciaConfig(context: Context) {
 
@@ -307,11 +400,6 @@ class InteligenciaConfig(context: Context) {
         migrarEnrutamientoInteligente()
     }
 
-    /**
-     * Una sola vez: Iris Cloud y Gemini directo pasan a "auto" (enrutamiento con gemini-decision-1).
-     * Se descartan los modelos fijados por defecto en versiones anteriores y los que ya no están en el
-     * catálogo activo (cuota 0 / 0 o desconocidos). Una elección manual válida distinta se conserva.
-     */
     private fun migrarEnrutamientoInteligente() {
         if (prefs.getBoolean(KEY_MIGRACION_ENRUTAMIENTO, false)) return
         val editor = prefs.edit()
@@ -344,6 +432,13 @@ class InteligenciaConfig(context: Context) {
         }
         set(valor) {
             prefs.edit().putString(KEY_PERFIL_MODELO_LOCAL, valor.id).apply()
+        }
+
+    var modeloCatalogoId: String
+        get() = prefs.getString(KEY_MODELO_CATALOGO_ID, null)
+            ?: CatalogoModelosLocales.recomendadoPara(HardwareDispositivo.inspeccionar(appContext)).id
+        set(valor) {
+            prefs.edit().putString(KEY_MODELO_CATALOGO_ID, valor).apply()
         }
 
     var modoEjecucionLocal: ModoEjecucionLocal
@@ -393,11 +488,33 @@ class InteligenciaConfig(context: Context) {
             prefs.edit().putString(KEY_NOMBRE_MODELO_LOCAL, valor.trim()).apply()
         }
 
-    fun urlModeloPerfil(perfil: PerfilModeloLocal): String =
-        prefs.getString("url_modelo_perfil_${perfil.id}", null).orEmpty()
+    fun urlModeloPerfil(perfil: PerfilModeloLocal): String {
+        val guardada = prefs.getString("url_modelo_perfil_${perfil.id}", null).orEmpty().trim()
+        if (guardada.isNotEmpty()) return guardada
+        return CatalogoModelosLocales.modelos
+            .firstOrNull { it.perfilRequerido == perfil }
+            ?.urlDirecta
+            .orEmpty()
+    }
 
     fun guardarUrlModeloPerfil(perfil: PerfilModeloLocal, url: String) {
         prefs.edit().putString("url_modelo_perfil_${perfil.id}", url.trim()).apply()
+    }
+
+    fun urlModeloCatalogo(modelo: ModeloLocalCatalogo): String {
+        val guardada = prefs.getString("url_modelo_catalogo_${modelo.id}", null).orEmpty().trim()
+        if (guardada.isNotEmpty()) return guardada
+        return modelo.urlDirecta
+    }
+
+    fun guardarUrlModeloCatalogo(modelo: ModeloLocalCatalogo, url: String) {
+        val limpia = url.trim()
+        if (limpia.isEmpty() || limpia == modelo.urlDirecta) {
+            prefs.edit().remove("url_modelo_catalogo_${modelo.id}").apply()
+        } else {
+            prefs.edit().putString("url_modelo_catalogo_${modelo.id}", limpia).apply()
+        }
+        guardarUrlModeloPerfil(modelo.perfilRequerido, limpia)
     }
 
     fun endpointProveedor(proveedor: ProveedorIA): String =
@@ -412,7 +529,6 @@ class InteligenciaConfig(context: Context) {
     fun modeloProveedor(proveedor: ProveedorIA): String {
         val guardado = prefs.getString("modelo_${proveedor.id}", null)?.trim().orEmpty()
         if (proveedor == ProveedorIA.IRIS_NUBE || proveedor == ProveedorIA.GEMINI_DIRECTO) {
-            // "auto" (enrutamiento con gemini-decision-1) salvo que haya un modelo activo elegido a mano.
             return if (IrisModelSelector.esModeloPermitido(guardado)) guardado else IrisModelSelector.MODELO_AUTO
         }
         return guardado.ifBlank { proveedor.modeloDefecto }
@@ -475,6 +591,7 @@ class InteligenciaConfig(context: Context) {
         private const val PREFS_NAME = "iris_inteligencia_prefs"
         private const val KEY_PROVEEDOR = "proveedor_activo"
         private const val KEY_PERFIL_MODELO_LOCAL = "perfil_modelo_local"
+        private const val KEY_MODELO_CATALOGO_ID = "modelo_catalogo_local_id"
         private const val KEY_MODO_LOCAL = "modo_ejecucion_local"
         private const val KEY_DESTINO_NOTAS = "destino_notas_predeterminado"
         private const val KEY_CONECTOR_KEEP = "conector_keep"
@@ -485,7 +602,6 @@ class InteligenciaConfig(context: Context) {
         private const val KEY_REGLAS = "reglas_comportamiento_json"
         private const val KEY_MIGRACION_ENRUTAMIENTO = "migracion_enrutamiento_decision_v1"
 
-        /** Modelos que versiones anteriores guardaban como valor por defecto. */
         private val MODELOS_PREDETERMINADOS_ANTERIORES = setOf("gemini-3.5-flash-lite", "gemini-3.5-flash")
 
         fun serializarReglas(reglas: List<ReglaComportamiento>): String {
@@ -528,7 +644,7 @@ class InteligenciaConfig(context: Context) {
             val activas = reglas.filter { it.activa && it.instruccion.isNotBlank() }
             if (activas.isEmpty()) return ""
             return activas.joinToString("\n") { regla ->
-                "- [${regla.titulo}]: ${regla.instruccion}"
+                "- [${regla.titulo}]:${regla.instruccion}"
             }
         }
 
