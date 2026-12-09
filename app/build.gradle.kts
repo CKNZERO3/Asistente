@@ -8,7 +8,7 @@ plugins {
 
 android {
     namespace = "com.miasistente.app"
-    compileSdk = 35
+    compileSdk = 36
 
     val rutaKeystore: String? = System.getenv("RELEASE_KEYSTORE_PATH")
     val hayFirmaFija = !rutaKeystore.isNullOrBlank()
@@ -29,8 +29,8 @@ android {
         minSdk = 26
         targetSdk = 35
 
-        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 11
-        versionName = System.getenv("VERSION_NAME") ?: "2.1.1"
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 14
+        versionName = System.getenv("VERSION_NAME") ?: "2.2.1"
 
         buildConfigField(
             "String",
