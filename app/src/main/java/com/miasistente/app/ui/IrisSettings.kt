@@ -201,6 +201,7 @@ private fun MainSettingsContent(
 ) {
     val p = LocalIrisPalette.current
     val context = LocalContext.current
+    val ajustes = remember(context) { Ajustes(context) }
     val scope = rememberCoroutineScope()
     var buscandoActualizacion by remember { mutableStateOf(false) }
     var actualizacionEncontrada by remember { mutableStateOf<InfoActualizacion?>(null) }
@@ -285,7 +286,10 @@ private fun MainSettingsContent(
                 SettingsDivider()
                 SettingsItem("Habilidades", null, Icons.Outlined.Extension) { onAction("skills") }
                 SettingsDivider()
-                SettingsItem("Voz", null, Icons.Outlined.RecordVoiceOver) { onNavigate("voice") }
+                val activeVoiceSubtitle = Ajustes.VOCES_ELEVENLABS
+                    .firstOrNull { it.voiceId == ajustes.elevenLabsVoiceId }
+                    ?.nombre
+                SettingsItem("Voz", activeVoiceSubtitle, Icons.Outlined.RecordVoiceOver) { onNavigate("voice") }
                 SettingsDivider()
                 SettingsItem("Contenido multimedia", null, Icons.Outlined.MusicNote) { onNavigate("multimedia") }
                 SettingsDivider()
@@ -334,7 +338,8 @@ private fun MainSettingsContent(
             Spacer(Modifier.height(24.dp))
 
             Text(
-                text = "© 2026 Iris · Cristian Nava.\nTodos los derechos reservados.",
+                text = "© 2026 Iris · Cristian Nava.
+Todos los derechos reservados.",
                 color = p.muted,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
@@ -1270,37 +1275,43 @@ fun NotificationsPage(onBack: () -> Unit) {
 @Composable
 fun VoicePage(onImportVoice: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
-    val prefs = remember {
+    val ajustes = remember(context) { Ajustes(context) }
+    val prefs = remember(context) {
         context.getSharedPreferences("iris_settings_prefs", Context.MODE_PRIVATE)
     }
-    var selectedVoice by rememberSaveable {
-        mutableStateOf(prefs.getInt("voice_selected_index", 0))
-    }
-    val voices = listOf(
-        "Nova" to "Clara y natural",
-        "Lyra" to "Cálida y cercana",
-        "Orion" to "Profunda y serena",
-        "Vega" to "Ágil y expresiva",
-        "Echo" to "Neutra y precisa"
-    )
+    val voices = Ajustes.VOCES_ELEVENLABS
 
-    LaunchedEffect(selectedVoice) {
-        prefs.edit()
-            .putInt("voice_selected_index", selectedVoice)
-            .putString("voice_selected_name", voices.getOrNull(selectedVoice)?.first ?: "Nova")
-            .apply()
+    var selectedVoiceId by rememberSaveable {
+        mutableStateOf(ajustes.elevenLabsVoiceId)
     }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.systemBars)) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .windowInsetsPadding(WindowInsets.systemBars)
+    ) {
         SettingsTopBar("Voz", onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Column(
+            Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp)
+        ) {
             SettingsCard {
-                voices.forEachIndexed { idx, (name, desc) ->
+                voices.forEachIndexed { idx, perfil ->
                     SettingsRadioItem(
-                        title = name,
-                        subtitle = desc,
-                        selected = selectedVoice == idx
-                    ) { selectedVoice = idx }
+                        title = perfil.nombre,
+                        subtitle = perfil.descripcion,
+                        selected = selectedVoiceId == perfil.voiceId
+                    ) {
+                        selectedVoiceId = perfil.voiceId
+                        ajustes.elevenLabsVoiceId = perfil.voiceId
+                        prefs.edit()
+                            .putInt("voice_selected_index", idx)
+                            .putString("voice_selected_name", perfil.nombre)
+                            .apply()
+                    }
                     if (idx < voices.lastIndex) SettingsDivider()
                 }
             }
