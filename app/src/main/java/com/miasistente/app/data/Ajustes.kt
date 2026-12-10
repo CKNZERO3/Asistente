@@ -10,6 +10,13 @@ import androidx.compose.runtime.remember
 import com.miasistente.app.dominio.VoiceEngineMode
 import java.util.Locale
 
+/** Perfil de voz disponible en ElevenLabs para el asistente. */
+data class PerfilVozElevenLabs(
+    val nombre: String,
+    val descripcion: String,
+    val voiceId: String
+)
+
 /** Representa el fondo activo del chat (uno de los 10 preestablecidos o una imagen propia). */
 data class ConfigFondoChat(
     val presetIndex: Int = 0,
@@ -46,8 +53,14 @@ class Ajustes(context: Context) {
         }
 
     var elevenLabsVoiceId: String
-        get() = prefs.getString(CLAVE_VOICE_ID, null)?.takeIf { it.isNotBlank() }
-            ?: VOICE_ID_POR_DEFECTO
+        get() {
+            val guardado = prefs.getString(CLAVE_VOICE_ID, null)?.takeIf { it.isNotBlank() }
+            return if (guardado == null || guardado in LEGACY_VOICE_IDS) {
+                VOICE_ID_POR_DEFECTO
+            } else {
+                guardado
+            }
+        }
         set(valor) {
             prefs.edit().putString(CLAVE_VOICE_ID, valor.trim()).apply()
         }
@@ -106,8 +119,23 @@ class Ajustes(context: Context) {
         const val PALABRA_POR_DEFECTO = "asistente"
         const val AVATAR_POR_DEFECTO = "preset:0"
         const val AVATAR_PERSONALIZADO = "custom"
-        const val VOICE_ID_POR_DEFECTO = "pNInz6obpgDQGcFmaJgB"
+        const val VOICE_ID_POR_DEFECTO = "33t0ychC4Go66RDSHBiS" // Iris
         const val TOTAL_FONDOS_CHAT = 10
+
+        private val LEGACY_VOICE_IDS = setOf(
+            "pNInz6obpgDQGcFmaJgB",
+            "21m00Tcm4TlvDq8ikWAM"
+        )
+
+        val VOCES_ELEVENLABS = listOf(
+            PerfilVozElevenLabs("Iris", "Dulce, cálida y cercana", "33t0ychC4Go66RDSHBiS"),
+            PerfilVozElevenLabs("Nilo", "Juvenil y relajado", "9LlSZ7X7IALJKEP6HeXk"),
+            PerfilVozElevenLabs("Soren", "Reflexivo y envolvente", "iE7I2QV3R3ewWBiDCMEv")
+            // Descomenta y pega los IDs cuando las crees en ElevenLabs:
+            // PerfilVozElevenLabs("Alba", "Luminosa y dinámica", "ID_DE_ALBA"),
+            // PerfilVozElevenLabs("Vera", "Serena y sofisticada", "ID_DE_VERA"),
+            // PerfilVozElevenLabs("Dante", "Confiable y cercano", "ID_DE_DANTE")
+        )
 
         private const val NOMBRE_ARCHIVO = "asistente_ajustes"
         private const val PREFS_UI_LEGADO = "iris_settings_prefs"
@@ -125,8 +153,8 @@ class Ajustes(context: Context) {
          */
         fun normalizar(texto: String): String =
             texto.lowercase(Locale.forLanguageTag("es"))
-                .replace(Regex("[^\\p{L} ]"), " ")
-                .replace(Regex("\\s+"), " ")
+                .replace(Regex("[^\p{L} ]"), " ")
+                .replace(Regex("\s+"), " ")
                 .trim()
     }
 }
