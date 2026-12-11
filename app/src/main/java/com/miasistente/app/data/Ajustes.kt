@@ -153,8 +153,8 @@ class Ajustes(context: Context) {
          */
         fun normalizar(texto: String): String =
             texto.lowercase(Locale.forLanguageTag("es"))
-                .replace(Regex("[^\p{L} ]"), " ")
-                .replace(Regex("\s+"), " ")
+                .replace(Regex("[^\\p{L} ]"), " ")
+                .replace(Regex("\\s+"), " ")
                 .trim()
     }
 }
