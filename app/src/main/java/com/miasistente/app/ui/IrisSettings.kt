@@ -338,8 +338,7 @@ private fun MainSettingsContent(
             Spacer(Modifier.height(24.dp))
 
             Text(
-                text = "© 2026 Iris · Cristian Nava.
-Todos los derechos reservados.",
+                text = "© 2026 Iris · Cristian Nava.\nTodos los derechos reservados.",
                 color = p.muted,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
