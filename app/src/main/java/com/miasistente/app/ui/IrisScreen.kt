@@ -602,7 +602,7 @@ private fun IrisMain(
                         .fillMaxSize()
                         .padding(top = 64.dp, bottom = 92.dp, start = 20.dp, end = 20.dp)
                 ) {
-                    IrisWelcome(userName, !darkTheme)
+                    IrisWelcome(userName)
                 }
             } else {
                 IrisChatList(
@@ -968,7 +968,7 @@ private fun PendingAttachmentThumbnail(
 }
 
 @Composable
-private fun IrisWelcome(userName: String?, isLightMode: Boolean) {
+private fun IrisWelcome(userName: String?) {
     val p = LocalIrisPalette.current
     Column(
         modifier = Modifier
@@ -978,14 +978,7 @@ private fun IrisWelcome(userName: String?, isLightMode: Boolean) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        val shadowModifier = if (isLightMode) Modifier.graphicsLayer {
-            shadowElevation = 10f
-            shape = CircleShape
-            ambientShadowColor = Color.Black
-            spotShadowColor = Color.Black
-        } else Modifier
-
-        IrisLogo(modifier = Modifier.size(108.dp).then(shadowModifier))
+        IrisLogo(modifier = Modifier.size(108.dp))
         Spacer(Modifier.height(26.dp))
         Text(
             text = userName?.takeIf { it.isNotBlank() }?.let { "Hola, $it." } ?: "Hola.",
