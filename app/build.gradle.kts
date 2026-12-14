@@ -27,10 +27,10 @@ android {
     defaultConfig {
         applicationId = "com.miasistente.app"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
 
-        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 14
-        versionName = System.getenv("VERSION_NAME") ?: "2.2.1"
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 16
+        versionName = System.getenv("VERSION_NAME") ?: "2.3.2"
 
         buildConfigField(
             "String",
