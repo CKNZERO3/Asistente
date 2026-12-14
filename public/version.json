@@ -1,20 +1,20 @@
 {
-  "version": "1.1.0",
-  "date": "2026-12-07",
-  "title": "Nueva actualización de Iris Web",
-  "mandatory": true,
+  "version": "2.3.2",
+  "date": "2026-12-14",
+  "title": "Nueva actualización de Iris :D",
+  "mandatory": false,
   "changes": [
     {
       "type": "nuevo",
-      "text": "Detección automática de nuevas versiones con notas de lanzamiento."
+      "text": "Síntesis de voz natural con ElevenLabs y perfiles seleccionables (Iris, Nilo y Soren)."
     },
     {
       "type": "mejora",
-      "text": "Mayor velocidad de respuesta y fluidez en el chat."
+      "text": "Enrutamiento inteligente de consultas en la nube con respaldo local silencioso."
     },
     {
-      "type": "fix",
-      "text": "Ajustes visuales en pantallas móviles y modo oscuro."
+      "type": "Arreglado xd",
+      "text": "Ajustes visuales en la pantalla de inicio y correcciones en la normalización de texto en español."
     }
   ]
 }
