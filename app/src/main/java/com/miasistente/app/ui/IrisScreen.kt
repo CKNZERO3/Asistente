@@ -44,6 +44,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.imeNestedScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -79,6 +81,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
@@ -91,6 +94,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.PathParser
 import com.miasistente.app.data.rememberChatWallpaperConfig
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -347,7 +351,8 @@ fun IrisScreen(
                                 .width(320.dp)
                                 .fillMaxHeight(),
                             drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
-                            drawerContainerColor = Color.Transparent
+                            drawerContainerColor = Color.Transparent,
+                            windowInsets = WindowInsets(0, 0, 0, 0)
                         ) {
                             IrisDrawer(
                                 userName = userName,
@@ -993,6 +998,7 @@ private fun IrisWelcome(userName: String?) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun IrisChatList(
     listState: LazyListState,
@@ -1004,6 +1010,9 @@ private fun IrisChatList(
     onStopSpeaking: () -> Unit
 ) {
     val total = messages.size + if (isThinking) 1 else 0
+    val currentTotal by rememberUpdatedState(total)
+    val density = LocalDensity.current
+    val imeInsets = WindowInsets.ime
 
     LaunchedEffect(total, messages.lastOrNull()?.text) {
         if (total > 0) {
@@ -1011,10 +1020,22 @@ private fun IrisChatList(
         }
     }
 
+    LaunchedEffect(listState, density) {
+        snapshotFlow { imeInsets.getBottom(density) > 0 }
+            .distinctUntilChanged()
+            .collect { tecladoAbierto ->
+                if (tecladoAbierto && currentTotal > 0) {
+                    listState.animateScrollToItem(currentTotal - 1)
+                }
+            }
+    }
+
     LazyColumn(
         state = listState,
         userScrollEnabled = true,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .imeNestedScroll(),
         contentPadding = PaddingValues(top = 68.dp, bottom = 108.dp, start = 16.dp, end = 16.dp)
     ) {
         itemsIndexed(messages, key = { _, msg -> msg.id }) { index, message ->
