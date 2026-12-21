@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Place
@@ -154,6 +155,7 @@ fun AttachBottomSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = 24.dp, vertical = 8.dp)
                 ) {
                     Text("Ubicación", color = p.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
@@ -238,7 +240,7 @@ fun AttachBottomSheet(
                     ) {
                         Text("Compartir ubicación escrita", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    Spacer(Modifier.navigationBarsPadding())
+                    Spacer(Modifier.height(16.dp))
                 }
             } else {
                 Column(
@@ -346,7 +348,7 @@ fun AttachBottomSheet(
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.navigationBarsPadding())
+                    Spacer(modifier = Modifier.height(16.dp))
                 }
             }
         }
