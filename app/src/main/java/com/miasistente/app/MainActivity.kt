@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
     private var userPhoto by mutableStateOf<String?>(null)
     private var avatarEnabled by mutableStateOf(false)
     private var darkTheme by mutableStateOf(true)
+    private var amoledMode by mutableStateOf(false)
     private var permissionPrompt by mutableStateOf<PermissionPrompt?>(null)
     private val pendingAttachments = mutableStateListOf<ChatAttachment>()
     private var speakingMessageText by mutableStateOf<String?>(null)
@@ -173,6 +174,7 @@ class MainActivity : ComponentActivity() {
         vozAsistente = VozAsistente(this)
 
         darkTheme = prefs.getBoolean("dark_theme", true)
+        amoledMode = prefs.getBoolean("amoled_mode", false)
         userName = prefs.getString("user_name", null)
         userEmail = prefs.getString("user_email", null)
         userPhoto = prefs.getString("user_photo", null)
@@ -208,7 +210,10 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            AsistenteTema {
+            AsistenteTema(
+                darkTheme = darkTheme,
+                amoledMode = amoledMode
+            ) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     val isServiceRunning by AsistenteService.isRunning.collectAsState()
                     val audio by AsistenteService.estadoAudio.collectAsState()
@@ -243,7 +248,9 @@ class MainActivity : ComponentActivity() {
                         profilePhoto = userPhoto,
                         avatarEnabled = avatarEnabled,
                         darkTheme = darkTheme,
+                        amoledMode = amoledMode,
                         onDarkThemeChange = { cambiarTema(it) },
+                        onAmoledChange = { cambiarAmoled(it) },
                         messages = chat.messages,
                         conversations = conversations,
                         activeConversationId = activeConversationId,
@@ -757,6 +764,11 @@ class MainActivity : ComponentActivity() {
     private fun cambiarTema(oscuro: Boolean) {
         darkTheme = oscuro
         prefs.edit().putBoolean("dark_theme", oscuro).apply()
+    }
+
+    private fun cambiarAmoled(amoled: Boolean) {
+        amoledMode = amoled
+        prefs.edit().putBoolean("amoled_mode", amoled).apply()
     }
 
     private fun iniciarSesionGoogle() {
