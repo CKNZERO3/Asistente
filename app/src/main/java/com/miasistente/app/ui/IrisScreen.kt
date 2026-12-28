@@ -44,8 +44,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.imeNestedScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -571,6 +569,7 @@ private fun IrisMain(
     val hasContent = messages.isNotEmpty() || isThinking
     val listState = rememberLazyListState()
     val wallpaperConfig by rememberChatWallpaperConfig(context)
+    val bottomInsets = WindowInsets.navigationBars.union(WindowInsets.ime)
 
     val isScrolled by remember(hasContent) {
         derivedStateOf {
@@ -584,7 +583,6 @@ private fun IrisMain(
     )
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Capa 1: Fondo dinámico del chat (Imagen personalizada > AMOLED forzado > Uno de los 10 presets)
         ChatWallpaperLayer(
             customUri = wallpaperConfig.customImageUri,
             presetIndex = wallpaperConfig.presetIndex,
@@ -592,13 +590,11 @@ private fun IrisMain(
             amoledMode = amoledMode
         )
 
-        // Capa 2: Área de mensajes que se desplaza limpiamente debajo de la cabecera translúcida
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .navigationBarsPadding()
-                .imePadding()
+                .windowInsetsPadding(bottomInsets)
                 .clipToBounds()
         ) {
             if (!hasContent) {
@@ -622,7 +618,6 @@ private fun IrisMain(
             }
         }
 
-        // Capa 3: Cabecera semitransparente dinámica con desenfoque progresivo en capa separada
         IrisTopHeader(
             backdropProgress = headerBackdropProgress,
             hasConversation = hasContent,
@@ -632,13 +627,11 @@ private fun IrisMain(
             modifier = Modifier.align(Alignment.TopCenter)
         )
 
-        // Capa 4: Controles inferiores flotantes (píldora detener voz, estado de voz, adjuntos y compositor)
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding()
+                .windowInsetsPadding(bottomInsets)
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
             if (showStopSpeaking) {
@@ -724,7 +717,6 @@ private fun ChatWallpaperLayer(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
-            // Velo adaptativo de contraste para asegurar legibilidad de todas las burbujas
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -757,7 +749,6 @@ private fun IrisTopHeader(
     val glassAlpha = if (p.isDark) 0.76f * backdropProgress else 0.84f * backdropProgress
 
     Box(modifier = modifier.fillMaxWidth()) {
-        // Capa de fondo translúcida independiente (desenfoque seguro en API 31+, scrim multicapa en < 31)
         if (backdropProgress > 0.01f) {
             val glassModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 Modifier
@@ -779,7 +770,6 @@ private fun IrisTopHeader(
 
             Box(modifier = glassModifier)
 
-            // Filete inferior sutil que aparece progresivamente al hacer scroll
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -798,7 +788,6 @@ private fun IrisTopHeader(
             )
         }
 
-        // Contenido en primer plano siempre 100% nítido
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1241,7 +1230,6 @@ private fun ChatBubble(
     }
 }
 
-/** Indicador dinámico de procesamiento con animación orbital y frases que rotan suavemente. */
 @Composable
 private fun IrisThinkingBubble() {
     val p = LocalIrisPalette.current
@@ -1312,12 +1300,10 @@ private fun IrisThinkingBubble() {
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Animación orbital compacta a la izquierda
             Canvas(modifier = Modifier.size(26.dp)) {
                 val center = Offset(size.width / 2f, size.height / 2f)
                 val orbitRadius = size.minDimension * 0.34f
 
-                // Halo suave de fondo
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(p.accent.copy(alpha = 0.24f), Color.Transparent),
@@ -1328,14 +1314,12 @@ private fun IrisThinkingBubble() {
                     center = center
                 )
 
-                // Núcleo central pulsante
                 drawCircle(
                     color = p.accent,
                     radius = 2.8.dp.toPx() * pulseScale,
                     center = center
                 )
 
-                // 3 nodos luminosos orbitando en desfase
                 val nodeColors = listOf(p.neonBlue, p.accent, p.neonPurple)
                 nodeColors.forEachIndexed { idx, color ->
                     val phase = orbitAngle + (idx * (2f * PI / 3f)).toFloat()
@@ -1353,7 +1337,6 @@ private fun IrisThinkingBubble() {
 
             Spacer(Modifier.width(12.dp))
 
-            // Texto dinámico a la derecha con transición suave
             AnimatedContent(
                 targetState = statusPhrases[phraseIndex],
                 transitionSpec = {
