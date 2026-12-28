@@ -410,7 +410,7 @@ fun IntelligencePage(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .windowInsetsPadding(WindowInsets.systemBars)
+            .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime))
     ) {
         SettingsTopBar("Inteligencia personalizada", onBack)
 
@@ -1602,6 +1602,7 @@ fun NotebookDigitalPlanner(
     var previewAttachment by remember { mutableStateOf<NotebookAttachment?>(null) }
     val context = LocalContext.current
     val p = LocalIrisPalette.current
+    val bodyScrollState = rememberScrollState()
 
     val currentOnUpdate by rememberUpdatedState(onUpdate)
     val currentNote by rememberUpdatedState(note)
@@ -1620,6 +1621,10 @@ fun NotebookDigitalPlanner(
                 )
             )
         }
+    }
+
+    LaunchedEffect(note.id) {
+        bodyScrollState.scrollTo(0)
     }
 
     DisposableEffect(note.id) {
@@ -1651,19 +1656,21 @@ fun NotebookDigitalPlanner(
         Color(0xFFB5E6D8), Color(0xFFFFD1D1), Color(0xFFE5D4ED),
         Color(0xFFFFF0B3), Color(0xFFD4E4FF), Color(0xFFFFCFA1)
     )
+    val paperBottomInsets = WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom)
 
     Row(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFFE8E5DD))
-            .windowInsetsPadding(WindowInsets.systemBars)
-            .imePadding()
-            .padding(top = 8.dp, bottom = 8.dp, start = 12.dp, end = 4.dp)
+            .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .padding(top = 8.dp, start = 12.dp, end = 4.dp)
     ) {
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
+                .windowInsetsPadding(paperBottomInsets)
+                .padding(bottom = 8.dp)
                 .clip(RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp))
                 .background(paperColors[0])
                 .drawBehind {
@@ -1788,37 +1795,48 @@ fun NotebookDigitalPlanner(
                 }
             }
 
-            BasicTextField(
-                value = bodyField,
-                onValueChange = { bodyField = it },
-                textStyle = TextStyle(
-                    color = Color(0xFF333333),
-                    fontSize = 18.sp,
-                    lineHeight = 28.sp
-                ),
-                cursorBrush = SolidColor(p.accent),
-                decorationBox = { innerTextField ->
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        if (bodyField.text.isEmpty()) {
-                            Text(
-                                text = "Escribe aquí o adjunta imágenes y archivos...",
-                                color = Color(0xFF999999),
-                                fontSize = 16.sp
-                            )
-                        }
-                        innerTextField()
-                    }
-                },
+            BoxWithConstraints(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 24.dp, vertical = 8.dp)
-            )
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                val minBodyHeight = (maxHeight - 16.dp).coerceAtLeast(0.dp)
+                BasicTextField(
+                    value = bodyField,
+                    onValueChange = { bodyField = it },
+                    textStyle = TextStyle(
+                        color = Color(0xFF333333),
+                        fontSize = 18.sp,
+                        lineHeight = 28.sp
+                    ),
+                    cursorBrush = SolidColor(p.accent),
+                    decorationBox = { innerTextField ->
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            if (bodyField.text.isEmpty()) {
+                                Text(
+                                    text = "Escribe aquí o adjunta imágenes y archivos...",
+                                    color = Color(0xFF999999),
+                                    fontSize = 16.sp
+                                )
+                            }
+                            innerTextField()
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(bodyScrollState)
+                        .padding(horizontal = 24.dp, vertical = 8.dp)
+                        .heightIn(min = minBodyHeight)
+                )
+            }
         }
 
         Column(
             modifier = Modifier
                 .width(42.dp)
                 .fillMaxHeight()
+                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                .verticalScroll(rememberScrollState())
                 .padding(vertical = 24.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             horizontalAlignment = Alignment.End
@@ -1955,7 +1973,12 @@ fun NotebookDigitalPlanner(
             onDismissRequest = { showMenu = false },
             containerColor = MaterialTheme.colorScheme.surface
         ) {
-            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp)
+            ) {
                 Text("Tipo de papel", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = p.text)
                 Row(
                     Modifier
