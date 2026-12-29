@@ -438,7 +438,6 @@ class MainActivity : ComponentActivity() {
             try {
                 val resultado = withTimeoutOrNull(30_000L) {
                     withContext(Dispatchers.IO) {
-                        // "Guarda esta imagen en el cuaderno Recetas": va a Iris Notebook o a la app pedida.
                         procesador.guardarAdjuntos(
                             texto,
                             adjuntosObjetivo.map { AdjuntoNota(it.uri, it.name, it.mime) }
@@ -836,7 +835,7 @@ class MainActivity : ComponentActivity() {
 
     private fun enviarCorreoSoporte() {
         val intent = Intent(Intent.ACTION_SENDTO).apply {
-            data = Uri.parse("mailto:contactirisasistant@gmail.com")
+            data = Uri.parse("mailto:contactirisassistant@gmail.com")
             putExtra(Intent.EXTRA_SUBJECT, "Ayuda y sugerencias - Iris")
         }
         try {
