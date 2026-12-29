@@ -130,7 +130,9 @@ fun IrisScreen(
     userEmail: String? = null,
     avatarEnabled: Boolean = false,
     darkTheme: Boolean = true,
+    amoledMode: Boolean = false,
     onDarkThemeChange: (Boolean) -> Unit = {},
+    onAmoledChange: (Boolean) -> Unit = {},
     messages: MutableList<ChatMessage>,
     conversations: List<SavedConversation> = emptyList(),
     activeConversationId: String = "",
@@ -157,7 +159,11 @@ fun IrisScreen(
     onAction: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val palette = if (darkTheme) IrisDarkPalette else IrisLightPalette
+    val palette = when {
+        !darkTheme -> IrisLightPalette
+        amoledMode -> IrisAmoledPalette
+        else -> IrisDarkPalette
+    }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
@@ -311,9 +317,9 @@ fun IrisScreen(
         darkColorScheme(
             primary = palette.accent,
             secondary = palette.neonBlue,
-            background = Color(0xFF080C21),
-            surface = Color(0xFF1D1B36),
-            surfaceVariant = Color(0xFF262144),
+            background = if (amoledMode) Color.Black else Color(0xFF080C21),
+            surface = if (amoledMode) Color(0xFF101018) else Color(0xFF1D1B36),
+            surfaceVariant = if (amoledMode) Color(0xFF181926) else Color(0xFF262144),
             onSurface = palette.text,
             onBackground = palette.text,
             outline = palette.outline
@@ -383,6 +389,7 @@ fun IrisScreen(
                         pendingAttachments = pendingAttachments,
                         onRemoveAttachment = onRemoveAttachment,
                         darkTheme = darkTheme,
+                        amoledMode = amoledMode,
                         onMessageChange = { message = it },
                         onOpenDrawer = {
                             focusManager.clearFocus()
@@ -412,7 +419,9 @@ fun IrisScreen(
                 ) {
                     IrisSettingsScreen(
                         darkTheme = darkTheme,
+                        amoledMode = amoledMode,
                         onDarkThemeChange = onDarkThemeChange,
+                        onAmoledChange = onAmoledChange,
                         avatarEnabled = avatarEnabled,
                         onAvatarChanged = onAvatarChanged,
                         initialPage = settingsInitialPage,
@@ -545,6 +554,7 @@ private fun IrisMain(
     pendingAttachments: List<ChatAttachment>,
     onRemoveAttachment: (Int) -> Unit,
     darkTheme: Boolean,
+    amoledMode: Boolean,
     onMessageChange: (String) -> Unit,
     onOpenDrawer: () -> Unit,
     onNewChat: () -> Unit,
@@ -576,7 +586,8 @@ private fun IrisMain(
         ChatWallpaperLayer(
             customUri = wallpaperConfig.customImageUri,
             presetIndex = wallpaperConfig.presetIndex,
-            darkTheme = darkTheme
+            darkTheme = darkTheme,
+            amoledMode = amoledMode
         )
 
         Box(
@@ -692,7 +703,8 @@ private fun IrisMain(
 private fun ChatWallpaperLayer(
     customUri: String?,
     presetIndex: Int,
-    darkTheme: Boolean
+    darkTheme: Boolean,
+    amoledMode: Boolean
 ) {
     val customBitmapResult = rememberUriBitmap(customUri, 1440)
     val customBitmap = customBitmapResult.bitmap
@@ -712,6 +724,12 @@ private fun ChatWallpaperLayer(
                         if (darkTheme) Color.Black.copy(alpha = 0.44f)
                         else Color.White.copy(alpha = 0.36f)
                     )
+            )
+        } else if (darkTheme && amoledMode) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
             )
         } else {
             IrisPresetWallpaperCanvas(
