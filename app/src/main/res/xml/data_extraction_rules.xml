@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <!-- Exige cifrado cliente (Android 9+ con bloqueo de pantalla). -->
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <!-- path="." incluye iris_memoria.db y posibles -wal/-shm/-journal juntos -->
+        <include domain="database" path="." />
+        <include domain="sharedpref" path="asistente_ajustes.xml" />
+        <include domain="sharedpref" path="asistente_perfil.xml" />
+        <include domain="sharedpref" path="iris_inteligencia_prefs.xml" />
+        <include domain="sharedpref" path="iris_settings_prefs.xml" />
+        <include domain="sharedpref" path="iris_prefs.xml" />
+        <include domain="sharedpref" path="iris_history.xml" />
+    </cloud-backup>
+
+    <!-- Transferencia directa dispositivo-a-dispositivo -->
+    <device-transfer>
+        <include domain="database" path="." />
+        <include domain="sharedpref" path="asistente_ajustes.xml" />
+        <include domain="sharedpref" path="asistente_perfil.xml" />
+        <include domain="sharedpref" path="iris_inteligencia_prefs.xml" />
+        <include domain="sharedpref" path="iris_settings_prefs.xml" />
+        <include domain="sharedpref" path="iris_prefs.xml" />
+        <include domain="sharedpref" path="iris_history.xml" />
+    </device-transfer>
+</data-extraction-rules>
