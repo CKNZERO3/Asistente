@@ -4,6 +4,11 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.util.Log
+import com.miasistente.app.backup.CuadernoBackup
+import com.miasistente.app.backup.EntradaBackup
+import com.miasistente.app.backup.HabitoBackup
+import com.miasistente.app.backup.IrisBackupDbSnapshot
+import com.miasistente.app.backup.MemoriaBackup
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -364,6 +369,183 @@ class MemoriaLocal private constructor(context: Context) {
                 }
             }
         }
+    }
+
+    // --- Respaldo y restauración -----------------------------------------------------------
+
+    suspend fun exportarSnapshot(): IrisBackupDbSnapshot = withContext(HILO) {
+        val r = db.readableDatabase
+        r.beginTransaction()
+        try {
+            val cuadernos = r.rawQuery(
+                "SELECT id, titulo, titulo_norm, cuerpo, papel, fondo, fijado, bloqueado, creado, actualizado " +
+                    "FROM cuadernos ORDER BY id",
+                null
+            ).use { c ->
+                buildList {
+                    while (c.moveToNext()) {
+                        add(
+                            CuadernoBackup(
+                                id = c.getLong(0),
+                                titulo = c.getString(1),
+                                tituloNorm = c.getString(2),
+                                cuerpo = c.getString(3),
+                                papel = c.getString(4),
+                                fondo = c.getString(5),
+                                fijado = c.getInt(6),
+                                bloqueado = c.getInt(7),
+                                creado = c.getLong(8),
+                                actualizado = c.getLong(9)
+                            )
+                        )
+                    }
+                }
+            }
+            val entradas = r.rawQuery(
+                "SELECT id, cuaderno_id, tipo, texto, uri, mime, nombre, creado FROM entradas ORDER BY id",
+                null
+            ).use { c ->
+                buildList {
+                    while (c.moveToNext()) {
+                        add(
+                            EntradaBackup(
+                                id = c.getLong(0),
+                                cuadernoId = c.getLong(1),
+                                tipo = c.getString(2),
+                                texto = c.getString(3),
+                                uri = c.getStringOrNull(4),
+                                mime = c.getStringOrNull(5),
+                                nombre = c.getStringOrNull(6),
+                                creado = c.getLong(7)
+                            )
+                        )
+                    }
+                }
+            }
+            val memoria = r.rawQuery(
+                "SELECT id, tipo, valor, creado FROM memoria ORDER BY id",
+                null
+            ).use { c ->
+                buildList {
+                    while (c.moveToNext()) {
+                        add(MemoriaBackup(c.getLong(0), c.getString(1), c.getString(2), c.getLong(3)))
+                    }
+                }
+            }
+            val habitos = r.rawQuery(
+                "SELECT contexto, opcion, peso, usos, actualizado FROM habitos ORDER BY contexto, opcion",
+                null
+            ).use { c ->
+                buildList {
+                    while (c.moveToNext()) {
+                        add(
+                            HabitoBackup(
+                                c.getString(0),
+                                c.getString(1),
+                                c.getDouble(2),
+                                c.getInt(3),
+                                c.getLong(4)
+                            )
+                        )
+                    }
+                }
+            }
+            r.setTransactionSuccessful()
+            IrisBackupDbSnapshot(IrisDatabase.VERSION, cuadernos, entradas, memoria, habitos)
+        } finally {
+            r.endTransaction()
+        }
+    }
+
+    suspend fun restaurarSnapshot(snapshot: IrisBackupDbSnapshot) = withContext(HILO) {
+        require(snapshot.schemaVersion in 1..IrisDatabase.VERSION) {
+            "Versión de esquema de respaldo no compatible (v${snapshot.schemaVersion}; actual v${IrisDatabase.VERSION})."
+        }
+        val idsCuadernos = snapshot.cuadernos.map { it.id }.toHashSet()
+        val huerfanas = snapshot.entradas.any { it.cuadernoId !in idsCuadernos }
+        require(!huerfanas) { "El respaldo contiene entradas sin cuaderno asociado." }
+
+        transaccion { w ->
+            w.execSQL("DELETE FROM entradas_fts")
+            w.delete("entradas", null, null)
+            w.delete("cuadernos", null, null)
+            w.execSQL("DELETE FROM memoria_fts")
+            w.delete("memoria", null, null)
+            w.delete("habitos", null, null)
+
+            snapshot.cuadernos.forEach { c ->
+                w.insertOrThrow(
+                    "cuadernos",
+                    null,
+                    ContentValues().apply {
+                        put("id", c.id)
+                        put("titulo", c.titulo)
+                        put("titulo_norm", c.tituloNorm.ifBlank { ClasificadorCuadernos.normalizarTexto(c.titulo) })
+                        put("cuerpo", c.cuerpo)
+                        put("papel", c.papel)
+                        put("fondo", c.fondo)
+                        put("fijado", c.fijado)
+                        put("bloqueado", c.bloqueado)
+                        put("creado", c.creado)
+                        put("actualizado", c.actualizado)
+                    }
+                )
+            }
+
+            snapshot.entradas.forEach { e ->
+                w.insertOrThrow(
+                    "entradas",
+                    null,
+                    ContentValues().apply {
+                        put("id", e.id)
+                        put("cuaderno_id", e.cuadernoId)
+                        put("tipo", e.tipo)
+                        put("texto", e.texto)
+                        put("uri", e.uri)
+                        put("mime", e.mime)
+                        put("nombre", e.nombre)
+                        put("creado", e.creado)
+                    }
+                )
+                val indexable = listOfNotNull(e.texto.takeIf { it.isNotBlank() }, e.nombre).joinToString(" ")
+                if (indexable.isNotBlank()) {
+                    w.execSQL(
+                        "INSERT INTO entradas_fts(rowid, texto) VALUES (?, ?)",
+                        arrayOf<Any>(e.id, ClasificadorCuadernos.normalizarTexto(indexable))
+                    )
+                }
+            }
+
+            snapshot.memoria.forEach { m ->
+                w.insertOrThrow(
+                    "memoria",
+                    null,
+                    ContentValues().apply {
+                        put("id", m.id)
+                        put("tipo", m.tipo)
+                        put("valor", m.valor)
+                        put("creado", m.creado)
+                    }
+                )
+                val norm = ClasificadorCuadernos.normalizarTexto(m.valor).trim()
+                if (norm.isNotEmpty()) {
+                    w.execSQL(
+                        "INSERT INTO memoria_fts(rowid, texto) VALUES (?, ?)",
+                        arrayOf<Any>(m.id, norm)
+                    )
+                }
+            }
+
+            snapshot.habitos.forEach { h ->
+                w.execSQL(
+                    "INSERT OR REPLACE INTO habitos(contexto, opcion, peso, usos, actualizado) VALUES (?, ?, ?, ?, ?)",
+                    arrayOf<Any>(h.contexto, h.opcion, h.peso, h.usos, h.actualizado)
+                )
+            }
+        }
+
+        cacheCuadernos = null
+        cacheHabitos.clear()
     }
 
     // --- Internos ----------------------------------------------------------------------------
