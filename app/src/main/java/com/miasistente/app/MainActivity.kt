@@ -11,6 +11,7 @@ import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.widget.Toast
@@ -32,6 +33,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.miasistente.app.auth.GoogleSignInManager
 import com.miasistente.app.auth.GoogleSignInResult
+import com.miasistente.app.backup.BackupResult
+import com.miasistente.app.backup.IrisBackupManager
 import com.miasistente.app.comandos.AdjuntoNota
 import com.miasistente.app.comandos.EjecutorLocal
 import com.miasistente.app.comandos.LecturaArchivo
@@ -46,9 +49,11 @@ import com.miasistente.app.service.VozAsistente
 import com.miasistente.app.ui.AsistenteTema
 import com.miasistente.app.ui.ChatAttachment
 import com.miasistente.app.ui.ChatViewModel
+import com.miasistente.app.ui.ExportBackupDialog
 import com.miasistente.app.ui.IrisScreen
 import com.miasistente.app.ui.PermissionKind
 import com.miasistente.app.ui.PermissionPrompt
+import com.miasistente.app.ui.RestoreBackupDialog
 import com.miasistente.app.ui.SavedChatAttachment
 import com.miasistente.app.ui.SavedChatMessage
 import com.miasistente.app.ui.SavedConversation
@@ -132,6 +137,46 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) importarArchivoMemoria(uri)
+    }
+
+    private val backupManager by lazy { IrisBackupManager(this) }
+    private var pendingExportUri by mutableStateOf<Uri?>(null)
+    private var pendingExportName by mutableStateOf("iris-backup.irisbak")
+    private var pendingRestoreUri by mutableStateOf<Uri?>(null)
+    private var pendingRestoreName by mutableStateOf("respaldo.irisbak")
+    private var backupBusy by mutableStateOf(false)
+    private var backupError by mutableStateOf<String?>(null)
+
+    private val createBackupFile = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) {
+            backupError = null
+            pendingExportName = "iris-backup.irisbak"
+            pendingExportUri = uri
+            lifecycleScope.launch {
+                val nombre = withContext(Dispatchers.IO) {
+                    obtenerNombreRespaldo(uri, "iris-backup.irisbak")
+                }
+                if (pendingExportUri == uri) pendingExportName = nombre
+            }
+        }
+    }
+
+    private val openBackupFile = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            backupError = null
+            pendingRestoreName = "respaldo.irisbak"
+            pendingRestoreUri = uri
+            lifecycleScope.launch {
+                val nombre = withContext(Dispatchers.IO) {
+                    obtenerNombreRespaldo(uri, "respaldo.irisbak")
+                }
+                if (pendingRestoreUri == uri) pendingRestoreName = nombre
+            }
+        }
     }
 
     private val pedirPermisosVoz = registerForActivityResult(
@@ -280,6 +325,31 @@ class MainActivity : ComponentActivity() {
                         onPhotoSelected = { uri -> prepararAdjuntos(listOf(uri), esFoto = true) },
                         onAction = { destination -> manejarAccion(destination) }
                     )
+
+                    pendingExportUri?.let { uri ->
+                        ExportBackupDialog(
+                            fileName = pendingExportName,
+                            isBusy = backupBusy,
+                            errorMessage = backupError,
+                            onDismiss = { cancelarExportacionRespaldo(uri) },
+                            onConfirm = { password -> ejecutarExportacionRespaldo(uri, password) }
+                        )
+                    }
+
+                    pendingRestoreUri?.let { uri ->
+                        RestoreBackupDialog(
+                            fileName = pendingRestoreName,
+                            isBusy = backupBusy,
+                            errorMessage = backupError,
+                            onDismiss = {
+                                if (!backupBusy) {
+                                    pendingRestoreUri = null
+                                    backupError = null
+                                }
+                            },
+                            onConfirm = { password -> ejecutarRestauracionRespaldo(uri, password) }
+                        )
+                    }
                 }
             }
         }
@@ -354,6 +424,110 @@ class MainActivity : ComponentActivity() {
         if (activeConversationId == convId) {
             iniciarNuevaConversacion()
         }
+    }
+
+    private fun cancelarExportacionRespaldo(uri: Uri) {
+        if (backupBusy) return
+        pendingExportUri = null
+        backupError = null
+        // SAF crea un archivo vacío al aceptar CreateDocument; si se cancela, intentamos borrarlo.
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching { DocumentsContract.deleteDocument(contentResolver, uri) }
+        }
+    }
+
+    private fun ejecutarExportacionRespaldo(uri: Uri, password: CharArray) {
+        if (backupBusy) {
+            password.fill('\u0000')
+            return
+        }
+        backupBusy = true
+        backupError = null
+        lifecycleScope.launch {
+            try {
+                when (val res = backupManager.exportarAUri(uri, password)) {
+                    is BackupResult.Exported -> {
+                        pendingExportUri = null
+                        aviso(
+                            "Respaldo guardado: ${res.cuadernos} cuadernos, " +
+                                "${res.recuerdos} recuerdos (${formatearTamanoBytes(res.bytes)})"
+                        )
+                    }
+                    is BackupResult.Failure -> backupError = res.message
+                    is BackupResult.Restored -> Unit
+                }
+            } finally {
+                password.fill('\u0000')
+                backupBusy = false
+            }
+        }
+    }
+
+    private fun ejecutarRestauracionRespaldo(uri: Uri, password: CharArray) {
+        if (backupBusy) {
+            password.fill('\u0000')
+            return
+        }
+        backupBusy = true
+        backupError = null
+        lifecycleScope.launch {
+            try {
+                when (val res = backupManager.restaurarDesdeUri(uri, password)) {
+                    is BackupResult.Restored -> {
+                        recargarEstadoTrasRestauracion()
+                        pendingRestoreUri = null
+                        val fecha = if (res.exportedAtMs > 0L) {
+                            " · " + SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
+                                .format(Date(res.exportedAtMs))
+                        } else {
+                            ""
+                        }
+                        aviso(
+                            "Restaurado: ${res.cuadernos} cuadernos, " +
+                                "${res.recuerdos} recuerdos$fecha"
+                        )
+                    }
+                    is BackupResult.Failure -> backupError = res.message
+                    is BackupResult.Exported -> Unit
+                }
+            } finally {
+                password.fill('\u0000')
+                backupBusy = false
+            }
+        }
+    }
+
+    private fun recargarEstadoTrasRestauracion() {
+        darkTheme = prefs.getBoolean("dark_theme", true)
+        amoledMode = prefs.getBoolean("amoled_mode", false)
+        userName = prefs.getString("user_name", null)
+        userEmail = prefs.getString("user_email", null)
+        userPhoto = prefs.getString("user_photo", null)
+        conversations = loadSavedConversations(this)
+        iniciarNuevaConversacion()
+    }
+
+    private fun obtenerNombreRespaldo(uri: Uri, fallback: String): String =
+        runCatching {
+            contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    cursor.getString(0)?.takeIf { it.isNotBlank() }
+                } else {
+                    null
+                }
+            }
+        }.getOrNull() ?: fallback
+
+    private fun formatearTamanoBytes(bytes: Int): String = when {
+        bytes < 1024 -> "$bytes B"
+        bytes < 1024 * 1024 -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
+        else -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
     }
 
     private fun guardarMensajeEnHistorial(convId: String, nuevoMensaje: SavedChatMessage) {
@@ -818,6 +992,14 @@ class MainActivity : ComponentActivity() {
             "search" -> aviso("Búsqueda próximamente")
             "gallery" -> aviso("Galería próximamente")
             "import" -> pickMemoryFile.launch(arrayOf("text/*", "application/json"))
+            "export_backup" -> if (!backupBusy) {
+                backupError = null
+                createBackupFile.launch(IrisBackupManager.suggestedFileName())
+            }
+            "restore_backup" -> if (!backupBusy) {
+                backupError = null
+                openBackupFile.launch(arrayOf("*/*"))
+            }
         }
     }
 
