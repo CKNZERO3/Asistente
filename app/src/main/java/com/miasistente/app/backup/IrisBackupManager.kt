@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.miasistente.app.BuildConfig
 import com.miasistente.app.memoria.MemoriaLocal
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -47,6 +48,8 @@ class IrisBackupManager(context: Context) {
                     recuerdos = dbSnapshot.memoria.size,
                     bytes = encrypted.size
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 BackupResult.Failure(e.message ?: "No se pudo exportar el respaldo cifrado.")
             }
@@ -69,6 +72,8 @@ class IrisBackupManager(context: Context) {
                     recuerdos = payload.db.memoria.size,
                     exportedAtMs = payload.exportedAtMs
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 BackupResult.Failure(e.message ?: "No se pudo restaurar el respaldo.")
             }
@@ -101,8 +106,12 @@ class IrisBackupManager(context: Context) {
         ALLOWED_PREFS.forEach { file ->
             val entries = prefsMap[file] ?: return@forEach
             val excluidas = EXCLUDED_KEYS[file].orEmpty()
-            val editor = appContext.getSharedPreferences(file, Context.MODE_PRIVATE).edit()
-            editor.clear()
+            val prefs = appContext.getSharedPreferences(file, Context.MODE_PRIVATE)
+            val editor = prefs.edit()
+            // Borra solo las claves gestionadas para preservar valores locales excluidos (ej. mic_enabled, mic_asked).
+            prefs.all.keys.forEach { key ->
+                if (key !in excluidas) editor.remove(key)
+            }
             entries.forEach { (k, v) ->
                 if (k in excluidas) return@forEach
                 when (v) {
@@ -111,7 +120,7 @@ class IrisBackupManager(context: Context) {
                     is PrefValue.LongVal -> editor.putLong(k, v.value)
                     is PrefValue.FloatVal -> editor.putFloat(k, v.value)
                     is PrefValue.Str -> editor.putString(k, v.value)
-                    is PrefValue.StrSet -> editor.putStringSet(k, v.values)
+                    is PrefValue.StrSet -> editor.putStringSet(k, LinkedHashSet(v.values))
                 }
             }
             if (!editor.commit()) {
