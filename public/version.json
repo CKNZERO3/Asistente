@@ -1,20 +1,28 @@
 {
-  "version": "2.3.2",
-  "date": "2026-12-14",
-  "title": "Nueva actualización de Iris :D",
+  "version": "2.6.0",
+  "date": "2026-12-30",
+  "title": "Nueva actualización :3",
   "mandatory": false,
   "changes": [
     {
       "type": "nuevo",
-      "text": "Síntesis de voz natural con ElevenLabs y perfiles seleccionables (Iris, Nilo y Soren)."
+      "text": "Respaldo y restauración local cifrada (.irisbak) para cuadernos, entradas, memoria, hábitos y ajustes."
     },
     {
       "type": "mejora",
-      "text": "Enrutamiento inteligente de consultas en la nube con respaldo local silencioso."
+      "text": "Auto Backup en Android con reglas de extracción de datos y ajuste de teclado (adjustResize)."
     },
     {
-      "type": "Arreglado xd",
-      "text": "Ajustes visuales en la pantalla de inicio y correcciones en la normalización de texto en español."
+      "type": "mejora",
+      "text": "Actualizaciones OTA con manejo explícito de errores de red y pruebas unitarias."
+    },
+    {
+      "type": "fix",
+      "text": "Ajustes de modo AMOLED, insets de pantalla y desplazamiento al abrir el teclado en chat, adjuntos y cuadernos."
+    },
+    {
+      "type": "fix",
+      "text": "Actualización del enlace de contacto directo en la web (contactirisassistant@gmail.com)."
     }
   ]
 }
