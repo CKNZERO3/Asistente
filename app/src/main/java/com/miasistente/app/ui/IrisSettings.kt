@@ -308,6 +308,18 @@ private fun MainSettingsContent(
                     "Archivo .litertlm (p. ej. Gemma 3, 3n, 4 o Llama 3.2). Responde sin gastar cuota.",
                     Icons.Outlined.UploadFile
                 ) { onAction("import_model") }
+                SettingsDivider()
+                SettingsItem(
+                    "Exportar respaldo cifrado",
+                    "Guarda cuadernos, memoria, hábitos, historial y ajustes en un archivo .irisbak con contraseña.",
+                    Icons.Outlined.Lock
+                ) { onAction("export_backup") }
+                SettingsDivider()
+                SettingsItem(
+                    "Restaurar respaldo cifrado",
+                    "Carga un archivo .irisbak y reemplaza los datos locales actuales.",
+                    Icons.Outlined.UploadFile
+                ) { onAction("restore_backup") }
             }
 
             SettingsSection("Acerca de Iris")
