@@ -29,8 +29,8 @@ android {
         minSdk = 26
         targetSdk = 36
 
-        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 19
-        versionName = System.getenv("VERSION_NAME") ?: "2.5.1"
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 20
+        versionName = System.getenv("VERSION_NAME") ?: "2.6.0"
 
         buildConfigField(
             "String",
